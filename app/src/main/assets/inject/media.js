@@ -44,8 +44,9 @@
 
   var nativeHasFocus = docProto.hasFocus;
   if (typeof nativeHasFocus === 'function') {
+    // The window loses focus in PiP, behind the notification shade and on the lock screen.
     var hasFocus = function hasFocus() {
-      if (spoof && inBackground) return true;
+      if (spoof) return true;
       return nativeHasFocus.call(this);
     };
     STEALTH.disguise(hasFocus, nativeHasFocus);
@@ -59,9 +60,17 @@
   }
   window.addEventListener('visibilitychange', stopVisibilityEvent, true);
   window.addEventListener('webkitvisibilitychange', stopVisibilityEvent, true);
-  window.addEventListener('blur', function (e) {
-    if (spoof && inBackground && e.target === window) e.stopImmediatePropagation();
-  }, true);
+  ['blur', 'freeze'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      if (!spoof) return;
+      if (type === 'blur' && e.target !== window) return;          // an element lost focus
+      e.stopImmediatePropagation();
+    }, true);
+  });
+
+  function windowFocused() {
+    try { return nativeHasFocus.call(document); } catch (e) { return true; }
+  }
 
   // Everything below works on the top page only (not in iframes).
   if (window.top !== window) return;
@@ -248,7 +257,8 @@
   var resumeTimes = [];
 
   function onPause(video) {
-    if (!spoof || !inBackground || video.ended) return;
+    if (!spoof || video.ended) return;
+    if (!inBackground && windowFocused()) return;
     if (Date.now() - commandedPauseAt < 2000) return;
     var now = Date.now();
     resumeTimes = resumeTimes.filter(function (t) { return now - t < 60000; });
