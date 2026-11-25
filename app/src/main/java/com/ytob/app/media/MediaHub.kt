@@ -18,6 +18,9 @@ import androidx.core.content.ContextCompat
 import com.ytob.app.R
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -53,9 +56,18 @@ class MediaHub(context: Context) {
 
     val session: MediaSession = MediaSession(appContext, "Ytob").apply {
         setCallback(object : MediaSession.Callback() {
-            override fun onPlay() = command("play")
-            override fun onPause() = command("pause")
-            override fun onStop() = command("pause")
+            override fun onPlay() {
+                log("media session: play")
+                command("play")
+            }
+            override fun onPause() {
+                log("media session: pause")
+                command("pause")
+            }
+            override fun onStop() {
+                log("media session: stop")
+                command("pause")
+            }
             override fun onSkipToNext() = command("next")
             override fun onSkipToPrevious() = command("prev")
             override fun onFastForward() = command("seekBy", SEEK_STEP_MS)
@@ -73,9 +85,28 @@ class MediaHub(context: Context) {
     private var noisyRegistered = false
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) command("pause")
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                log("headphones unplugged")
+                command("pause")
+            }
         }
     }
+
+    private val logLines = ArrayDeque<String>()
+    private val logTime = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    /** Diagnostic log of playback (page events, app lifecycle, commands), newest last. */
+    fun log(text: String) {
+        val line = logTime.format(Date()) + "  " + text
+        main.post {
+            logLines.addLast(line)
+            while (logLines.size > MAX_LOG_LINES) logLines.removeFirst()
+        }
+    }
+
+    fun logText(): String = logLines.joinToString("\n")
+
+    fun clearLog() = logLines.clear()
 
     fun addListener(listener: () -> Unit) {
         listeners += listener
@@ -98,19 +129,33 @@ class MediaHub(context: Context) {
 
     /** A message from media.js in [view]'s top page. Must be called on the main thread. */
     fun onPageMessage(view: WebView, json: String) {
+        if (json.startsWith("{\"type\":\"log\"")) {
+            val text = try {
+                org.json.JSONObject(json).optString("msg")
+            } catch (e: Exception) {
+                return
+            }
+            log((if (view === source) "page: " else "other page: ") + text)
+            return
+        }
         if (view !== source) return
         val next = MediaState.parse(json) ?: return
+        if (next.playing != state.playing || next.hasMedia != state.hasMedia) {
+            log("state: " + (if (!next.hasMedia) "no video" else if (next.playing) "playing" else "paused"))
+        }
         state = next
         if (!next.playing) serviceSuppressed = false
         publish()
     }
 
     fun command(name: String, arg: Long = 0) {
+        log("app command: $name")
         val view = source ?: return
         MediaJs.command(view, name, arg)
     }
 
     fun handleAction(action: String) {
+        log("button: " + action.substringAfterLast('.'))
         when (action) {
             MediaActions.PLAY -> command("play")
             MediaActions.PAUSE -> command("pause")
@@ -262,6 +307,7 @@ class MediaHub(context: Context) {
             // Android refuses to start it while the app is in the background; the next
             // play from the app's own screen starts it.
             Log.w(TAG, "cannot start playback service", e)
+            log("cannot start notification service: ${e.javaClass.simpleName}")
         }
     }
 
@@ -275,6 +321,7 @@ class MediaHub(context: Context) {
         private const val TAG = "MediaHub"
         const val SEEK_STEP_MS = 10_000L
         private const val MAX_ARTWORK_PX = 512
+        private const val MAX_LOG_LINES = 400
         private const val CUSTOM_REWIND = "ytob.rewind"
         private const val CUSTOM_FORWARD = "ytob.forward"
     }

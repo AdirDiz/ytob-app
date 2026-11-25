@@ -24,9 +24,25 @@ class YtWebView(
     /** The window's real visibility, so it can be re-applied once [keepVisible] changes. */
     private var windowVisibility = View.VISIBLE
 
+    /** False while the WebView constructor runs (before [keepVisible] is set). */
+    private var ready = false
+
+    init {
+        ready = true
+    }
+
     override fun onWindowVisibilityChanged(visibility: Int) {
         windowVisibility = visibility
         super.onWindowVisibilityChanged(effective(visibility))
+    }
+
+    /**
+     * When the activity stops, Android also hides its whole view tree; WebView reacts to that
+     * too, so a hidden ancestor is reported as visible in the same cases.
+     */
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        val reported = if (changedView !== this) effective(visibility) else visibility
+        super.onVisibilityChanged(changedView, reported)
     }
 
     /** Call when the answer of [keepVisible] may have changed (setting or video state). */
@@ -35,5 +51,5 @@ class YtWebView(
     }
 
     private fun effective(visibility: Int): Int =
-        if (visibility != View.VISIBLE && keepVisible(this)) View.VISIBLE else visibility
+        if (ready && visibility != View.VISIBLE && keepVisible(this)) View.VISIBLE else visibility
 }

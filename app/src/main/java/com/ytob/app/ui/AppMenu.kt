@@ -11,6 +11,11 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SwitchCompat
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.widget.ScrollView
+import com.ytob.app.BuildConfig
 import com.ytob.app.R
 import com.ytob.app.adblock.AdBlocker
 import com.ytob.app.adblock.RulesRepository
@@ -32,6 +37,8 @@ class AppMenu(
     private val injectionFallback: Boolean,
     private val onReload: () -> Unit,
     private val onPlaybackChanged: () -> Unit,
+    private val playbackLog: () -> String,
+    private val clearPlaybackLog: () -> Unit,
 ) {
 
     private var dialog: AlertDialog? = null
@@ -100,6 +107,7 @@ class AppMenu(
         updateButton = actionButton(R.string.menu_update_rules) { updateRules() }
         root.addView(updateButton, matchWidth())
         root.addView(actionButton(R.string.menu_source) { editSource() }, matchWidth())
+        root.addView(actionButton(R.string.menu_log) { showLog() }, matchWidth())
         root.addView(actionButton(R.string.menu_reload) {
             dialog?.dismiss()
             onReload()
@@ -117,6 +125,7 @@ class AppMenu(
     private fun refreshStatus() {
         val rules = adBlocker.rules
         val lines = mutableListOf<String>()
+        lines += context.getString(R.string.menu_version, BuildConfig.VERSION_NAME)
         lines += context.getString(R.string.menu_rules_status, rules.version, rules.updated.ifEmpty { "—" })
         lines += context.getString(
             if (adBlocker.rulesOrigin == RulesRepository.Origin.DOWNLOADED) R.string.menu_rules_downloaded
@@ -184,6 +193,34 @@ class AppMenu(
                 adBlocker.settings.customSourceUrl = ""
             }
             .setNegativeButton(R.string.menu_close, null)
+            .show()
+    }
+
+    private fun showLog() {
+        val text = playbackLog().ifEmpty { context.getString(R.string.log_empty) }
+        val view = TextView(context).apply {
+            this.text = text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextIsSelectable(true)
+            typeface = android.graphics.Typeface.MONOSPACE
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val scroll = ScrollView(context).apply { addView(view) }
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        val full = "Ytob " + BuildConfig.VERSION_NAME + "\n" + text
+        AlertDialog.Builder(context)
+            .setTitle(R.string.menu_log)
+            .setView(scroll)
+            .setPositiveButton(R.string.log_copy) { _, _ ->
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText("Ytob log", full))
+                toast(R.string.log_copied)
+            }
+            .setNeutralButton(R.string.log_share) { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, full)
+                context.startActivity(Intent.createChooser(send, context.getString(R.string.menu_log)))
+            }
+            .setNegativeButton(R.string.log_clear) { _, _ -> clearPlaybackLog() }
             .show()
     }
 
