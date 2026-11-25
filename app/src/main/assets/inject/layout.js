@@ -81,6 +81,28 @@ var YT_LAYOUT = (function () {
       'ytm-structured-description-content-renderer .yt-core-attributed-string--white-space-pre-wrap'
     ],
 
+    // Bottom navigation bar (Главная, Shorts, +, Подписки, Вы): the bar, its buttons, their
+    // labels and icons.
+    navBar: [
+      'ytm-pivot-bar-renderer'
+    ],
+    navItem: [
+      'ytm-pivot-bar-item-renderer',
+      'ytm-pivot-bar-create-item-renderer',
+      'ytm-pivot-bar-renderer .pivot-bar-item-tab'
+    ],
+    navLabel: [
+      'ytm-pivot-bar-renderer .pivot-bar-item-title',
+      'ytm-pivot-bar-renderer .yt-core-attributed-string',
+      'ytm-pivot-bar-item-renderer span'
+    ],
+    navIcon: [
+      'ytm-pivot-bar-renderer c3-icon',
+      'ytm-pivot-bar-renderer yt-icon',
+      'ytm-pivot-bar-renderer .yt-icon-shape',
+      'ytm-pivot-bar-renderer .pivot-bar-item-icon'
+    ],
+
     // Shorts: shelves in the feed, search and watch page, single Shorts in lists, the bottom
     // bar button and the channel tab.
     shorts: [

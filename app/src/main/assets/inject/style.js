@@ -38,7 +38,8 @@
         '--ytob-sheet-margin:8px;--ytob-sheet-radius:16px;--ytob-sheet-max-width:560px;' +
         '--ytob-item-height:44px;--ytob-item-font:14px;--ytob-item-icon:20px;--ytob-item-pad:16px;' +
         '--ytob-comment-font:13.5px;--ytob-comment-meta:12px;--ytob-comment-avatar:28px;' +
-        '--ytob-panel-title:16px;--ytob-description-font:14px}',
+        '--ytob-panel-title:16px;--ytob-description-font:14px;' +
+        '--ytob-nav-height:48px;--ytob-nav-font:10px;--ytob-nav-icon:22px}',
       // A sheet fixed to the bottom: floating card with margins, centred and not wider than a phone.
       '[' + SHEET + '="float"]{left:var(--ytob-sheet-margin)!important;right:var(--ytob-sheet-margin)!important;' +
         'bottom:var(--ytob-sheet-margin)!important;width:auto!important;max-width:var(--ytob-sheet-max-width)!important;' +
@@ -62,6 +63,14 @@
         '{min-height:var(--ytob-item-height)!important;padding-top:0!important;padding-bottom:0!important}',
       rules(items.map(function (s) { return s + ' :is(yt-icon,c3-icon,.yt-icon-shape)'; }),
         'width:var(--ytob-item-icon)!important;height:var(--ytob-item-icon)!important'),
+      // Bottom navigation bar: lower, with smaller labels and icons, like the native app.
+      rules(L.navBar, 'height:var(--ytob-nav-height)!important;min-height:0!important;' +
+        'max-height:var(--ytob-nav-height)!important;overflow:hidden!important'),
+      rules(L.navItem, 'height:var(--ytob-nav-height)!important;min-height:0!important;' +
+        'padding-top:0!important;padding-bottom:0!important'),
+      rules(L.navLabel, 'font-size:var(--ytob-nav-font)!important;line-height:12px!important;' +
+        'margin-top:2px!important'),
+      rules(L.navIcon, 'width:var(--ytob-nav-icon)!important;height:var(--ytob-nav-icon)!important'),
       // Comments.
       rules(L.commentText, 'font-size:var(--ytob-comment-font)!important;line-height:1.45!important'),
       rules(L.commentHeader, 'font-size:var(--ytob-comment-meta)!important;line-height:1.4!important'),
@@ -209,6 +218,15 @@
       var kind = kindOf(el, cs, vw, vh);
       el.setAttribute(SHEET, kind);
       reportSheet(el, kind, rect);
+    }
+    var nav = null;
+    try { nav = document.querySelector(L.navBar.join(',')); } catch (e) { nav = null; }
+    if (nav) {
+      var nr = nav.getBoundingClientRect();
+      var label = null;
+      try { label = nav.querySelector(L.navLabel.join(',')); } catch (e) { label = null; }
+      if (nr.height > 0) logOnce('nav', 'bottom bar ' + describe(nav) + ' ' + Math.round(nr.width) + 'x' +
+        Math.round(nr.height) + (label ? ' label ' + getComputedStyle(label).fontSize : ' no label'));
     }
     if (panelSelector) {
       var panels;
