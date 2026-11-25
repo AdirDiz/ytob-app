@@ -36,6 +36,8 @@ class FeatureRegistry(
 
     fun onPageFinished(webView: WebView, url: String) = features.forEach { it.onPageFinished(webView, url) }
 
+    fun onUrlChanged(webView: WebView, url: String) = features.forEach { it.onUrlChanged(webView, url) }
+
     fun interceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? {
         for (feature in features) {
             feature.interceptRequest(webView, request)?.let { return it }

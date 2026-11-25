@@ -53,3 +53,27 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   second WebView. Tap the mini player to return to the video, ✕ to close it; opening another video closes it.
 - Back order: fullscreen → mini player (playing video) → page history → close mini player → leave the app.
 - Menu switches: "Фон", "PiP", "Мини-плеер" (`media/PlaybackSettings`).
+
+## SponsorBlock and dislikes (Stage 4)
+
+- `extras/ExtrasFeature` adds four page modules and a second page bridge (`ytobExtras`, a WebMessageListener
+  for YouTube origins). All network requests are made by the app (`extras/ExtrasNetwork`), never by the page,
+  so YouTube's CSP and Trusted Types cannot block them. Answers are cached (segments 30 min, votes 10 min).
+- `assets/inject/extras.js` follows the open video, also on YouTube's in-page navigations: YouTube's
+  navigation events, `popstate`, a slow poll, and the app's `doUpdateVisitedHistory`, which also starts the
+  downloads before the page asks.
+- `assets/inject/sponsorblock.js`: segments come from `sponsor.ajay.app` by the private hash-prefix lookup
+  (only the first 4 hex characters of SHA-256 of the video id are sent). A segment of an enabled category is
+  skipped when playback enters it; the note "Пропущено: …" has "Вернуть", which goes back and does not skip
+  that segment again. Segments are marked in colour on the seek bar. Works in the mini player, PiP and
+  fullscreen (no note while only the video is shown). Categories (menu → "Что проматывать…"): sponsor,
+  self-promotion and "subscribe" reminders by default; intro, outro, non-music part of music videos and
+  filler can be added.
+- `assets/inject/dislikes.js`: the count from `returnyoutubedislikeapi.com` goes into YouTube's own dislike
+  button, styled like the like count; it follows the user's own tap. Watch pages only.
+- `assets/inject/selectors.js` holds every YouTube selector these features use. If YouTube changes its layout,
+  fix the lists there, or override them without an app update with a `"selectors"` object in `rules.json`
+  (same shape, e.g. `{"selectors": {"dislike": {"button": ["…"]}}}`) and a higher `version`.
+- Menu section "SponsorBlock и дизлайки": SponsorBlock on/off, categories, seek bar marks, dislikes on/off.
+  Changes apply to the open page at once. The playback log shows what was found and skipped
+  (`sponsorblock:` and `dislikes:` lines).

@@ -57,4 +57,12 @@
     <string name="log_copied">Журнал скопирован</string>
     <string name="log_share">Отправить</string>
     <string name="log_clear">Очистить</string>
+
+    <string name="menu_extras_section">SponsorBlock и дизлайки</string>
+    <string name="menu_sponsorblock_switch">SponsorBlock: проматывать спонсорские вставки</string>
+    <string name="menu_sponsorblock_categories">Что проматывать…</string>
+    <string name="menu_marks_switch">Отметки отрезков на полосе перемотки</string>
+    <string name="menu_dislikes_switch">Дизлайки: число рядом с кнопкой</string>
+    <string name="menu_skipped">SponsorBlock: пропущено отрезков за сеанс: %1$d</string>
+    <string name="categories_title">Что проматывать</string>
 </resources>
