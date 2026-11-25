@@ -37,6 +37,8 @@
   var requestedFor = '';
   var returned = {};          // uuid -> true: the user went back, do not skip it again
   var lastSkipAt = 0;
+  var ownSeekUntil = 0;       // seeks before this time are the app's own (skip or "Вернуть")
+  var videoSince = 0;         // when the open video changed
 
   function cfg() { return X.config(); }
 
@@ -58,6 +60,8 @@
     requestedFor = '';
     returned = {};
     barMisses = 0;
+    tapLogged = '';
+    videoSince = Date.now();
     hideToast();
     removeMarks();
     request();
@@ -133,7 +137,8 @@
     if (duration > 0 && target > duration) target = duration;
 
     lastSkipAt = Date.now();
-    try { video.currentTime = target; } catch (e) { return; }
+    X.log('sponsorblock: at ' + t.toFixed(1) + ' s, skipping to ' + target.toFixed(1) + ' s');
+    if (!seekVideo(video, target)) return;
 
     var categories = [];
     chain.forEach(function (s) {
@@ -142,6 +147,32 @@
     });
     showToast(categories, chain, first.start);
   }
+
+  // Through the player, so YouTube's own idea of the position follows; the element otherwise.
+  function seekVideo(video, seconds) {
+    ownSeekUntil = Date.now() + 1500;
+    var p = document.getElementById('movie_player');
+    if (p && typeof p.seekTo === 'function') {
+      try { p.seekTo(seconds, true); return true; } catch (e) { /* fall back */ }
+    }
+    try { video.currentTime = seconds; return true; } catch (e) { return false; }
+  }
+
+  // The user moved into a segment on purpose (seek bar, double tap): leave it playing.
+  // Seeks of the first seconds are YouTube restoring the last position, not the user.
+  document.addEventListener('seeking', function (e) {
+    var v = e.target;
+    if (!(v instanceof HTMLVideoElement) || v !== X.findVideo()) return;
+    if (Date.now() < ownSeekUntil || Date.now() - videoSince < 4000) return;
+    if (!segments.length || segmentsFor !== X.videoId()) return;
+    var t = v.currentTime || 0;
+    segments.forEach(function (s) {
+      if (enabled(s.category) && !returned[s.uuid] && t >= s.start && t < s.end) {
+        returned[s.uuid] = true;
+        X.log('sponsorblock: you moved into ' + s.category + ' at ' + t.toFixed(1) + ' s, not skipping it');
+      }
+    });
+  }, true);
 
   ['timeupdate', 'seeked', 'playing'].forEach(function (type) {
     document.addEventListener(type, function (e) {
@@ -204,9 +235,7 @@
       e.stopPropagation();
       chain.forEach(function (s) { returned[s.uuid] = true; });
       var v = X.findVideo();
-      if (v) {
-        try { v.currentTime = backTo; } catch (err) { /* not seekable */ }
-      }
+      if (v) seekVideo(v, backTo);
       X.log('sponsorblock: returned to ' + backTo.toFixed(1) + ' s');
       hideToast();
     });
@@ -243,50 +272,102 @@
     marksKey = '';
   }
 
-  function visibleWidth(el) {
-    var r = el.getBoundingClientRect();
-    return r.height > 0 ? r.width : 0;
+  var BAR_PATTERN = /progress|scrub|seek|timeline|slider/i;
+
+  // Where the seek bar can be: across most of the video's width, at or near its bottom edge.
+  function barArea() {
+    var v = X.findVideo();
+    var r = v && v.getBoundingClientRect();
+    if (!r || r.width <= 0) return null;
+    return { left: r.left, right: r.right, top: r.top + r.height * 0.5, bottom: r.bottom + 90, width: r.width };
   }
 
-  // The listed selectors first; if YouTube renamed its classes, the widest thin element
-  // whose class mentions a progress bar inside the player.
+  function fitsArea(el, area) {
+    var r = el.getBoundingClientRect();
+    if (r.height <= 0 || r.height > 40 || r.width < area.width * 0.5) return false;
+    if (r.right < area.left || r.left > area.right) return false;
+    var mid = r.top + r.height / 2;
+    return mid >= area.top && mid <= area.bottom;
+  }
+
+  function classOf(el) {
+    return String(typeof el.className === 'string' ? el.className : el.getAttribute('class') || '');
+  }
+
+  // The listed selectors first (anywhere in the page: the controls of m.youtube.com are not
+  // inside #movie_player); then a slider or an element whose class says progress/seek/scrub
+  // lying along the bottom of the video. The widest thin match wins.
   function findBar() {
-    var player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+    var area = barArea();
+    if (!area) return null;
     var list = YT_SELECTORS.seekbar.bar;
     for (var i = 0; i < list.length; i++) {
       var nodes = [];
-      try { nodes = (player || document).querySelectorAll(list[i]); } catch (e) { continue; }
+      try { nodes = document.querySelectorAll(list[i]); } catch (e) { continue; }
       for (var j = 0; j < nodes.length; j++) {
-        if (visibleWidth(nodes[j]) > 0) return nodes[j];
+        if (!nodes[j].closest('.' + MARKS_CLASS) && fitsArea(nodes[j], area)) return nodes[j];
       }
     }
-    var root = player || document;
-    var playerWidth = player ? player.getBoundingClientRect().width : window.innerWidth;
     var best = null;
     var bestWidth = 0;
-    var candidates = root.querySelectorAll('[class*="rogress"]');
-    for (var k = 0; k < candidates.length; k++) {
-      var el = candidates[k];
+    var all = document.querySelectorAll('[role="slider"], [class*="rogress"], [class*="crub"], [class*="eek"], [class*="imeline"]');
+    for (var k = 0; k < all.length; k++) {
+      var el = all[k];
       if (el.closest('.' + MARKS_CLASS)) continue;
-      var r = el.getBoundingClientRect();
-      if (r.height <= 0 || r.height > 24 || r.width < playerWidth * 0.5) continue;
-      if (r.width > bestWidth + 1) { best = el; bestWidth = r.width; }
+      if (el.getAttribute('role') !== 'slider' && !BAR_PATTERN.test(classOf(el))) continue;
+      if (!fitsArea(el, area)) continue;
+      var w = el.getBoundingClientRect().width;
+      if (w > bestWidth + 1) { best = el; bestWidth = w; }
     }
     return best;
   }
 
-  // For the log: what progress-like elements the player has, to fix selectors.js.
-  function describeCandidates() {
-    var root = document.getElementById('movie_player') || document;
-    var found = root.querySelectorAll('[class*="rogress"]');
-    var out = [];
-    for (var i = 0; i < found.length && out.length < 6; i++) {
-      var r = found[i].getBoundingClientRect();
-      out.push(found[i].tagName.toLowerCase() + '.' + String(found[i].className).trim().split(/\s+/).slice(0, 2).join('.') +
-        ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
-    }
-    return out.length ? out.join('; ') : 'none';
+  function describe(el) {
+    var r = el.getBoundingClientRect();
+    var cls = classOf(el).trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.');
+    var role = el.getAttribute('role');
+    return el.tagName.toLowerCase() + (cls ? '.' + cls : '') + (role ? '[' + role + ']' : '') +
+      ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + '@' + Math.round(r.top);
   }
+
+  // For the log, to fix selectors.js: seek-bar-like elements anywhere, and thin wide
+  // elements along the bottom of the video whatever their names.
+  function describeCandidates() {
+    var named = [];
+    var all = document.querySelectorAll('[role="slider"], [class*="rogress"], [class*="crub"], [class*="imeline"]');
+    for (var i = 0; i < all.length && named.length < 6; i++) {
+      if (all[i].closest('.' + MARKS_CLASS)) continue;
+      named.push(describe(all[i]));
+    }
+    var near = [];
+    var area = barArea();
+    if (area) {
+      var els = document.querySelectorAll('body *');
+      for (var j = 0; j < els.length && near.length < 8; j++) {
+        var el = els[j];
+        if (el.tagName === 'VIDEO' || el.closest('.' + MARKS_CLASS)) continue;
+        var r = el.getBoundingClientRect();
+        if (r.height > 0 && r.height <= 12 && r.width >= area.width * 0.5 && fitsArea(el, area)) near.push(describe(el));
+      }
+    }
+    var v = X.findVideo();
+    var vr = v ? v.getBoundingClientRect() : null;
+    return 'video ' + (vr ? Math.round(vr.width) + 'x' + Math.round(vr.height) + '@' + Math.round(vr.top) : 'none') +
+      '; named: ' + (named.join(', ') || 'none') + '; thin near video: ' + (near.join(', ') || 'none');
+  }
+
+  // Controls show up after a tap; look again then and say what was there.
+  var tapLogged = '';
+  document.addEventListener('click', function () {
+    if (!segmentsFor || tapLogged === segmentsFor || !cfg().marks || !cfg().sponsorBlock) return;
+    setTimeout(function () {
+      if (tapLogged === segmentsFor || !segments.length) return;
+      renderMarks();
+      if (marks && marks.isConnected) return;
+      tapLogged = segmentsFor;
+      X.log('sponsorblock: after a tap the seek bar is still not found. ' + describeCandidates());
+    }, 800);
+  }, true);
 
   function renderMarks() {
     var c = cfg();
@@ -303,7 +384,7 @@
       // The controls may appear a little later than the segments; say so only if it lasts.
       if (barLogged !== segmentsFor && ++barMisses >= 10) {
         barLogged = segmentsFor;
-        X.log('sponsorblock: seek bar not found, no marks (see selectors.js). Progress elements: ' + describeCandidates());
+        X.log('sponsorblock: seek bar not found yet (controls hidden?). ' + describeCandidates());
       }
       return;
     }
@@ -335,8 +416,7 @@
     if (barLogged !== segmentsFor) {
       barLogged = segmentsFor;
       barMisses = 0;
-      X.log('sponsorblock: ' + shown.length + ' mark(s) on the seek bar ' + bar.tagName.toLowerCase() + '.' +
-        String(bar.className).trim().split(/\s+/).slice(0, 2).join('.'));
+      X.log('sponsorblock: ' + shown.length + ' mark(s) on the seek bar ' + describe(bar));
     }
   }
 

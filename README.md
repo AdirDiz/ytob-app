@@ -72,8 +72,12 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
 - `assets/inject/dislikes.js`: counts from `returnyoutubedislikeapi.com` go into YouTube's own buttons in a
   compact 12px style: dislikes always, likes when YouTube shows no like count itself. They follow the user's own
   taps. Watch pages only.
-- Seek bar marks: the bar is found by the `seekbar.bar` selectors, or else as the widest thin element with
-  "progress" in its class inside the player. If none is found, the log lists the player's progress elements.
+- A segment the user moves into on purpose (seek bar, double tap) is left playing; only playback running into
+  it is skipped. Skips go through the player's own `seekTo`.
+- Seek bar marks: the bar is searched in the whole page (m.youtube.com keeps its controls outside
+  `#movie_player`) along the bottom of the video: the `seekbar.bar` selectors first, then the widest slider or
+  element with progress/seek/scrub in its class. If none is found, also after a tap that shows the controls,
+  the log describes the candidates.
 - `assets/inject/selectors.js` holds every YouTube selector these features use. If YouTube changes its layout,
   fix the lists there, or override them without an app update with a `"selectors"` object in `rules.json`
   (same shape, e.g. `{"selectors": {"dislike": {"button": ["…"]}}}`) and a higher `version`.
