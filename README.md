@@ -15,3 +15,21 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
 - `MainActivity` hosts the WebView, fullscreen video and back button.
 - `web/` holds WebView settings, the User-Agent fix for Google sign-in, URL routing and the WebView clients.
 - `feature/` is the extension point for later stages: each feature implements `WebFeature` and is added in `FeatureRegistry.createDefault()`.
+
+## Ad blocking (Stage 2)
+
+- `inject/ScriptInjector` adds the scripts from `assets/inject/` to every YouTube page at document start
+  (before YouTube's own scripts) with `addDocumentStartJavaScript`. Modules: `adblock.js` (removes
+  `adPlacements`, `playerAds`, `adSlots` and ad cards from `ytInitialPlayerResponse`, `ytInitialData`,
+  `JSON.parse`, `fetch` and `XMLHttpRequest` responses), `skipper.js` (fallback: an ad that still starts is
+  muted, jumped to its end and skipped), `cosmetic.js` (CSS that hides ad cards and banners).
+- `adblock/AdBlocker` blocks ad and tracking requests in `shouldInterceptRequest`, for pages and for
+  YouTube's service worker.
+- All rules live in `app/src/main/assets/rules.json`. The app menu (round shield button, can be dragged)
+  shows the rules version, switches blocking on and off, and has "Обновить фильтры", which downloads
+  `rules.json` from the first source that answers:
+  1. `https://raw.githubusercontent.com/AdirDiz/ytob-rules/main/rules.json` (separate public repository),
+  2. `https://raw.githubusercontent.com/AdirDiz/ytob-app/main/app/src/main/assets/rules.json` (works only if this repository is public),
+  3. or any address set in the menu under "Источник фильтров".
+- To publish new rules, edit `rules.json` and **increase `version`**: the app only takes a file with a
+  higher version than the one it has.

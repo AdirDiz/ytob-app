@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -25,6 +26,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Check rules.json
+        run: python3 -c "import json; r = json.load(open('app/src/main/assets/rules.json')); assert r['version'] > 0; print('rules version', r['version'])"
+
+      - name: Check injected scripts
+        run: for f in app/src/main/assets/inject/*.js; do node --check "$f" || exit 1; done
+
       - name: Build signed APK
         run: |
           chmod +x gradlew
@@ -38,7 +45,9 @@ jobs:
           name: ytob-apk
           path: ytob.apk
 
+      # Pull requests only check that the app builds; releases come from main.
       - name: Publish release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}

@@ -3,12 +3,14 @@ package com.ytob.app.feature
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import com.ytob.app.adblock.AdBlockFeature
 
 /**
- * Holds the active [WebFeature]s. Stage 1 ships plain YouTube, so the list starts empty;
- * later stages add their features in [createDefault].
+ * Holds the active [WebFeature]s. Each stage adds its features in [createDefault].
  */
-class FeatureRegistry(private val features: List<WebFeature>) {
+class FeatureRegistry(val features: List<WebFeature>) {
+
+    inline fun <reified T : WebFeature> find(): T? = features.filterIsInstance<T>().firstOrNull()
 
     fun onWebViewCreated(webView: WebView) = features.forEach { it.onWebViewCreated(webView) }
 
@@ -24,6 +26,6 @@ class FeatureRegistry(private val features: List<WebFeature>) {
     }
 
     companion object {
-        fun createDefault(): FeatureRegistry = FeatureRegistry(emptyList())
+        fun createDefault(adBlock: AdBlockFeature): FeatureRegistry = FeatureRegistry(listOf(adBlock))
     }
 }
