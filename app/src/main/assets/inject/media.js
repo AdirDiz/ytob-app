@@ -382,25 +382,36 @@
 
   var FILL_CLASS = 'ytob-fill';
   var VIDEO_CLASS = 'ytob-fill-video';
+  var PLAYER_CLASS = 'ytob-fill-player';
   var NEUTRAL = { transform: 'none', filter: 'none', contain: 'none', perspective: 'none',
     'will-change': 'auto', 'backdrop-filter': 'none' };
   var fillOn = false;
   var fillStyle = null;
   var touched = [];   // [{ el, saved: { prop: [value, priority] } }]
   var fillVideo = null;
+  var fillPlayer = null;
 
   function fillCss() {
     return [
       'html.' + FILL_CLASS + ', html.' + FILL_CLASS + ' body {',
       '  overflow: hidden !important; background: #000 !important; }',
-      'html.' + FILL_CLASS + ' body * { visibility: hidden !important; }',
-      'html.' + FILL_CLASS + ' video.' + VIDEO_CLASS + ' {',
-      '  visibility: visible !important; position: fixed !important;',
-      '  left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important;',
+      // The whole player (not just the video) covers the window and stays visible: YouTube
+      // pauses a player it considers hidden, several times a second.
+      'html.' + FILL_CLASS + ' .' + PLAYER_CLASS + ' {',
+      '  position: fixed !important; left: 0 !important; top: 0 !important;',
+      '  right: auto !important; bottom: auto !important;',
       '  width: 100vw !important; height: 100vh !important;',
       '  max-width: none !important; max-height: none !important; margin: 0 !important;',
-      '  object-fit: contain !important; transform: none !important;',
-      '  z-index: 2147483647 !important; background: #000 !important; }'
+      '  transform: none !important; z-index: 2147483647 !important; background: #000 !important; }',
+      'html.' + FILL_CLASS + ' .' + PLAYER_CLASS + ' .html5-video-container {',
+      '  position: absolute !important; left: 0 !important; top: 0 !important;',
+      '  width: 100% !important; height: 100% !important; transform: none !important; }',
+      'html.' + FILL_CLASS + ' video.' + VIDEO_CLASS + ' {',
+      '  position: absolute !important; left: 0 !important; top: 0 !important;',
+      '  right: auto !important; bottom: auto !important;',
+      '  width: 100% !important; height: 100% !important;',
+      '  max-width: none !important; max-height: none !important; margin: 0 !important;',
+      '  object-fit: contain !important; transform: none !important; background: #000 !important; }'
     ].join('\n');
   }
 
@@ -416,7 +427,9 @@
     }
     touched = [];
     if (fillVideo) fillVideo.classList.remove(VIDEO_CLASS);
+    if (fillPlayer) fillPlayer.classList.remove(PLAYER_CLASS);
     fillVideo = null;
+    fillPlayer = null;
   }
 
   // position: fixed is relative to the nearest ancestor with a transform/filter/contain,
@@ -428,7 +441,11 @@
     restoreAncestors();
     fillVideo = v;
     v.classList.add(VIDEO_CLASS);
-    for (var el = v.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+    fillPlayer = (v.closest && v.closest('.html5-video-player, #movie_player')) || v.parentElement;
+    if (fillPlayer) fillPlayer.classList.add(PLAYER_CLASS);
+    // position: fixed is relative to the nearest ancestor with a transform/filter/contain.
+    var start = fillPlayer ? fillPlayer.parentElement : v.parentElement;
+    for (var el = start; el && el !== document.documentElement; el = el.parentElement) {
       var saved = {};
       for (var prop in NEUTRAL) {
         if (!Object.prototype.hasOwnProperty.call(NEUTRAL, prop)) continue;
@@ -459,11 +476,56 @@
     }
   }
 
+  // ---------------------------------------------------------------- Leaving a playing video
+  // A tap on the YouTube logo, a channel name or another page link while a video plays: the
+  // app keeps the video in its mini player and opens that page below it.
+  var miniEnabled = CFG.mini !== false;
+
+  var PIVOT_URLS = { 'pivot-w2w': '/', 'pivot-shorts': '/shorts', 'pivot-subs': '/feed/subscriptions',
+    'pivot-library': '/feed/library', 'pivot-you': '/feed/you' };
+
+  function isPlayerPath(path) {
+    return /^\/(watch|live\/|shorts\/)/.test(path);
+  }
+
+  function targetUrlOf(el) {
+    if (!el || !el.closest) return '';
+    var link = el.closest('a[href]');
+    if (link) return link.href;
+    if (el.closest('ytm-home-logo, .mobile-topbar-header-endpoint, .mobile-topbar-logo')) return location.origin + '/';
+    var tab = el.closest('[class*="pivot-"]');
+    if (tab) {
+      for (var cls in PIVOT_URLS) {
+        if (Object.prototype.hasOwnProperty.call(PIVOT_URLS, cls) && (tab.getAttribute('class') || '').indexOf(cls) >= 0) {
+          return location.origin + PIVOT_URLS[cls];
+        }
+      }
+    }
+    return '';
+  }
+
+  window.addEventListener('click', function (e) {
+    if (!miniEnabled || fillOn || pageKind() !== 'watch') return;
+    var v = findVideo();
+    if (!v || v.paused || v.ended) return;
+    var href = targetUrlOf(e.target);
+    if (!href) return;
+    var url;
+    try { url = new URL(href, location.href); } catch (err) { return; }
+    if (!/(^|\.)youtube\.com$/.test(url.hostname) || isPlayerPath(url.pathname)) return;
+    if (url.pathname === location.pathname && url.search === location.search) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    log('leaving the video for ' + url.pathname + ': mini player');
+    post({ type: 'navigate', url: url.href });
+  }, true);
+
   // ---------------------------------------------------------------- API for the app
 
   var api = {
     command: command,
     setBackground: function (on) { spoof = !!on; log('background mode ' + spoof); },
+    setMini: function (on) { miniEnabled = !!on; },
     setForeground: function (foreground) { inBackground = !foreground; log('app ' + (foreground ? 'on screen' : 'hidden')); },
     fill: setFill,
     refresh: function () { send(true); }

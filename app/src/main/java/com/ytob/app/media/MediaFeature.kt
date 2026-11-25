@@ -23,7 +23,12 @@ class MediaFeature(private val hub: MediaHub) : WebFeature {
     override fun scriptModules(): List<String> = listOf("media.js")
 
     override fun scriptGlobals(): Map<String, String> =
-        mapOf("MEDIA_CONFIG" to JSONObject().put("background", hub.settings.background).toString())
+        mapOf(
+            "MEDIA_CONFIG" to JSONObject()
+                .put("background", hub.settings.background)
+                .put("mini", hub.settings.miniPlayer)
+                .toString()
+        )
 
     override fun onWebViewCreated(webView: WebView) {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {

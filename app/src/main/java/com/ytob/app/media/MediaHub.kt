@@ -108,6 +108,12 @@ class MediaHub(context: Context) {
 
     fun clearLog() = logLines.clear()
 
+    /**
+     * The page of the playing video wants to open another page ([String], a YouTube URL that
+     * is not a video). Set by the activity, which moves the video into the mini player.
+     */
+    var onLeaveVideo: ((WebView, String) -> Unit)? = null
+
     fun addListener(listener: () -> Unit) {
         listeners += listener
     }
@@ -139,6 +145,15 @@ class MediaHub(context: Context) {
             return
         }
         if (view !== source) return
+        if (json.startsWith("{\"type\":\"navigate\"")) {
+            val url = try {
+                org.json.JSONObject(json).optString("url")
+            } catch (e: Exception) {
+                return
+            }
+            if (url.startsWith("https://")) onLeaveVideo?.invoke(view, url)
+            return
+        }
         val next = MediaState.parse(json) ?: return
         if (next.playing != state.playing || next.hasMedia != state.hasMedia) {
             log("state: " + (if (!next.hasMedia) "no video" else if (next.playing) "playing" else "paused"))
