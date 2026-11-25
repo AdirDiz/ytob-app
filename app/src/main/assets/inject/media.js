@@ -421,35 +421,80 @@
     return best;
   }
 
-  function settleOn(dir, why, tries) {
-    var v = centredVideo();
+  // The <video> that really plays the new Short: playing, with a picture (videoWidth > 0) and
+  // its time moving. Right after a switch the carousel still animates and the video in the
+  // middle of the screen can be a preloaded neighbour that shows only its first frame.
+  var lastTimes = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  var bestMoving = false;
+
+  function playingVideo() {
+    bestMoving = false;
     var list = document.querySelectorAll('video');
-    // Only the Short on screen may play: the previous one would keep its sound otherwise.
-    commandedPauseAt = Date.now();
+    var best = null;
+    var bestScore = -1;
+    var mid = window.innerHeight / 2;
     for (var i = 0; i < list.length; i++) {
-      if (list[i] !== v && !list[i].paused) { try { list[i].pause(); } catch (e) { /* ignore */ } }
+      var v = list[i];
+      if (v.paused || v.ended || v.readyState < 2) continue;
+      var t = v.currentTime || 0;
+      var prev = lastTimes ? lastTimes.get(v) : undefined;
+      if (lastTimes) lastTimes.set(v, t);
+      var moving = prev !== undefined && t !== prev;
+      var r = v.getBoundingClientRect();
+      var score = (moving ? 4 : 0) + (v.videoWidth > 0 ? 2 : 0) + (r.height > 50 ? 1 : 0) -
+        Math.min(1, Math.abs((r.top + r.bottom) / 2 - mid) / (window.innerHeight || 1));
+      if (score > bestScore) { bestScore = score; best = v; bestMoving = moving; }
     }
-    if (v) {
-      activeShort = v;
-      if (v.paused) {
+    return best;
+  }
+
+  function settleOn(dir, why, tries) {
+    var v = playingVideo();
+    if (!v) {
+      // Nothing plays yet: start the Short on screen.
+      var c = centredVideo();
+      if (c && c.paused) {
         try {
-          var p = v.play();
+          var p = c.play();
           if (p && typeof p.catch === 'function') p.catch(function () {});
         } catch (e) { /* ignore */ }
       }
     }
-    var playing = !!(v && !v.paused);
-    if (!playing && tries > 0) {
-      setTimeout(function () { settleOn(dir, why, tries - 1); }, 500);
+    var ready = !!(v && v.videoWidth > 0 && (bestMoving || !lastTimes));
+    if (!ready && tries > 0) {
+      setTimeout(function () { settleOn(dir, why, tries - 1); }, 300);
       return;
     }
-    log('shorts: now ' + location.pathname + (playing ? ', playing' : ', not playing') +
-      (v ? ' ' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) : ', no video'));
+    if (!v) activeShort = centredVideo() || activeShort;
+    if (v) {
+      activeShort = v;
+      // Only the new Short may play: the previous one would keep its sound otherwise.
+      commandedPauseAt = Date.now();
+      var list = document.querySelectorAll('video');
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] !== v && !list[i].paused) { try { list[i].pause(); } catch (e) { /* ignore */ } }
+      }
+    }
+    log('shorts: now ' + location.pathname + (v ? ', playing ' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) +
+      (v === centredVideo() ? '' : ' (not the centred one)') : ', nothing playing'));
     if (stepRefill) {
       stepRefill = false;
       setFill(true);
     }
+    refreshFill();
     schedule();
+  }
+
+  // Fill mode shows the player of the active Short; when another <video> takes over, the
+  // window follows it (otherwise it shows a still frame while the sound comes from elsewhere).
+  function refreshFill() {
+    if (!fillOn) return;
+    var v = findVideo();
+    if (v && v !== fillVideo) {
+      log('shorts: window follows the playing video ' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0));
+      applyFill();
+    }
   }
 
   var stepRefill = false;
@@ -567,7 +612,7 @@
       (function check() {
         if (shortId() !== startId) {
           log('shorts: moved by ' + name + ' to ' + shortId());
-          settleOn(dir, why, 4);
+          settleOn(dir, why, 12);
           return;
         }
         waited += 150;
@@ -607,6 +652,11 @@
     var v = e.target;
     if (!(v instanceof HTMLVideoElement) || pageKind() !== 'shorts') return;
     watchShortLoop();
+    // The Short that really plays is the active one; the window (fill mode) follows it.
+    if (!v.paused && v.videoWidth > 0 && v !== activeShort && Date.now() - stepAt > 2500) {
+      activeShort = v;
+      refreshFill();
+    }
     var t = v.currentTime || 0;
     var d = v.duration;
     if (minimized() && isFinite(d) && d > 2 && lastShortTime > d - 1.2 && t < 1) shortsStep(1, 'looped');

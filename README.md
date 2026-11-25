@@ -130,6 +130,10 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   next Short), the list jumps a whole screen at once, then only the Short in the middle of the screen plays
   (the others are paused), and fill mode comes back on that Short. Each Short may have its own `<video>`:
   the one that last started playing is the current one for the app (state, PiP aspect ratio).
+  After a switch the app waits (up to ~3.5 s) for the `<video>` that really plays the new Short (playing,
+  with a picture, time moving), not just the one in the middle of the screen, and the PiP window (fill mode)
+  follows whichever `<video>` plays; otherwise PiP showed a still first frame while the sound came from
+  another element.
 - While a Short plays minimized (PiP or app in the background), it does not loop: `loop` is switched off and
   the next Short starts when it ends (a jump from the end back to the start also counts). Back on screen,
   looping is restored. Log lines start with `shorts:`.
