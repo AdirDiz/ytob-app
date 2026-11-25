@@ -60,7 +60,11 @@ class AppMenu(
 
     fun show() {
         if (dialog?.isShowing == true) return
-        val content = buildContent()
+        // The menu is taller than many screens: it scrolls, so the last items (log, reload) stay reachable.
+        val content = ScrollView(context).apply {
+            isFillViewport = true
+            addView(buildContent())
+        }
         dialog = AlertDialog.Builder(context)
             .setTitle(R.string.menu_title)
             .setView(content)

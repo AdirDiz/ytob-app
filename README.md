@@ -125,6 +125,10 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   headset) switch to the previous / next Short (`shortsStep` in `media.js`: the Shorts list is scrolled one
   screen; if it does not move, ArrowUp/ArrowDown are sent). PiP and the notification show previous / next
   icons for Shorts.
+  In PiP the fill mode is switched off while the list moves (a pinned player keeps YouTube from starting the
+  next Short), the list jumps a whole screen at once, then only the Short in the middle of the screen plays
+  (the others are paused), and fill mode comes back on that Short. Each Short may have its own `<video>`:
+  the one that last started playing is the current one for the app (state, PiP aspect ratio).
 - While a Short plays minimized (PiP or app in the background), it does not loop: `loop` is switched off and
   the next Short starts when it ends (a jump from the end back to the start also counts). Back on screen,
   looping is restored. Log lines start with `shorts:`.
