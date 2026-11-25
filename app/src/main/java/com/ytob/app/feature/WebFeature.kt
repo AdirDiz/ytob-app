@@ -14,6 +14,12 @@ interface WebFeature {
     /** Stable id, used later for on/off toggles in settings. */
     val id: String
 
+    /** Script files from assets/inject/ this feature adds to every YouTube page, in order. */
+    fun scriptModules(): List<String> = emptyList()
+
+    /** Global variables (name to JSON value) the feature's scripts read. */
+    fun scriptGlobals(): Map<String, String> = emptyMap()
+
     /** Called once after the WebView is configured, before the first page loads. */
     fun onWebViewCreated(webView: WebView) {}
 

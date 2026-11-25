@@ -33,3 +33,23 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   3. or any address set in the menu under "Источник фильтров".
 - To publish new rules, edit `rules.json` and **increase `version`**: the app only takes a file with a
   higher version than the one it has.
+
+## Background playback, PiP and mini player (Stage 3)
+
+- `assets/inject/media.js` (document start, every YouTube page): while "Фон" is on, `document.hidden` /
+  `visibilityState` always report a visible page and `visibilitychange` never reaches YouTube, so it does
+  not pause the video. It also reports the current video (state, position, title, artwork) to the app and
+  takes commands back (`window.__ytobMedia.command`), and has a "fill" mode that shows only the video.
+- `media/MediaFeature` connects the page to the app with a WebMessageListener limited to YouTube origins.
+- `media/MediaHub` (app-wide) owns the `MediaSession` (lock screen, headset buttons), pauses when headphones
+  are unplugged, and starts `media/PlaybackService`: a `mediaPlayback` foreground service with the media
+  notification (rewind 10 s, play/pause, forward 10 s, next when YouTube offers it, close).
+- `MainActivity` does not call `WebView.onPause()` while a video should keep playing (it stops media).
+- PiP: "Home" while a video plays opens a small window (`setAutoEnterEnabled` on Android 12+,
+  `onUserLeaveHint` on Android 11); the page switches to fill mode; PiP buttons: rewind, play/pause, forward.
+  Closing the PiP window pauses the video.
+- Mini player: m.youtube.com has no mini player of its own (leaving the watch page ends the video), so
+  "Back" from a playing video shrinks its WebView to a corner (fill mode) and opens the previous page in a
+  second WebView. Tap the mini player to return to the video, ✕ to close it; opening another video closes it.
+- Back order: fullscreen → mini player (playing video) → page history → close mini player → leave the app.
+- Menu switches: "Фон", "PiP", "Мини-плеер" (`media/PlaybackSettings`).

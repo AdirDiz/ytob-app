@@ -37,6 +37,14 @@ object UrlPolicy {
         return host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")
     }
 
+    /** A page whose main content is one video: /watch, /live/…, /shorts/…. */
+    fun isPlayerPage(url: String?): Boolean {
+        val uri = url?.let { Uri.parse(it) } ?: return false
+        if (!isYouTube(uri)) return false
+        val path = uri.path.orEmpty()
+        return path.startsWith("/watch") || path.startsWith("/live/") || path.startsWith("/shorts/")
+    }
+
     /** Converts youtube:// and vnd.youtube: links into a normal watch URL, or returns null. */
     fun fromYouTubeScheme(uri: Uri): String? {
         return when (uri.scheme?.lowercase()) {

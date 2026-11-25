@@ -23,7 +23,8 @@ import java.net.URISyntaxException
 class YtWebViewClient(
     private val context: Context,
     private val features: FeatureRegistry,
-    private val onRenderProcessGone: () -> Unit,
+    private val onRenderProcessGone: (WebView) -> Unit,
+    private val onUrlChanged: (WebView, String) -> Unit,
 ) : WebViewClient() {
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -62,13 +63,19 @@ class YtWebViewClient(
         features.onPageFinished(view, url)
     }
 
+    /** Also called for YouTube's in-page navigations (history.pushState). */
+    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+        super.doUpdateVisitedHistory(view, url, isReload)
+        onUrlChanged(view, url)
+    }
+
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         return features.interceptRequest(view, request) ?: super.shouldInterceptRequest(view, request)
     }
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         // Returning true keeps the app alive; the activity rebuilds the WebView.
-        onRenderProcessGone()
+        onRenderProcessGone(view)
         return true
     }
 

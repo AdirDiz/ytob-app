@@ -14,20 +14,24 @@ import androidx.appcompat.widget.SwitchCompat
 import com.ytob.app.R
 import com.ytob.app.adblock.AdBlocker
 import com.ytob.app.adblock.RulesRepository
+import com.ytob.app.media.PlaybackSettings
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
 /**
- * The app menu: rules status, ad blocking on/off, "Обновить фильтры", rules source and
- * page reload. Changes of rules or of the switch reach the page through [AdBlocker]'s
+ * The app menu: rules status, ad blocking on/off, playback switches ("Фон", "PiP",
+ * mini player), "Обновить фильтры", rules source and page reload. Changes of rules or of the switch reach the page through [AdBlocker]'s
  * listeners, which the activity uses to re-register the scripts and reload.
  */
 class AppMenu(
     private val context: Context,
     private val adBlocker: AdBlocker,
+    private val playback: PlaybackSettings,
+    private val pipSupported: Boolean,
     private val injectionFallback: Boolean,
     private val onReload: () -> Unit,
+    private val onPlaybackChanged: () -> Unit,
 ) {
 
     private var dialog: AlertDialog? = null
@@ -71,6 +75,27 @@ class AppMenu(
             }
         }
         root.addView(toggle, matchWidth())
+
+        root.addView(TextView(context).apply {
+            setText(R.string.menu_playback_section)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            alpha = 0.7f
+            setPadding(0, dp(14), 0, 0)
+        })
+        root.addView(settingSwitch(R.string.menu_background_switch, playback.background) { checked ->
+            playback.background = checked
+            toast(if (checked) R.string.background_on else R.string.background_off)
+            onPlaybackChanged()
+        }, matchWidth())
+        root.addView(settingSwitch(R.string.menu_pip_switch, playback.pip) { checked ->
+            playback.pip = checked
+            if (checked && !pipSupported) toast(R.string.pip_unsupported)
+            onPlaybackChanged()
+        }, matchWidth())
+        root.addView(settingSwitch(R.string.menu_mini_switch, playback.miniPlayer) { checked ->
+            playback.miniPlayer = checked
+            onPlaybackChanged()
+        }, matchWidth())
 
         updateButton = actionButton(R.string.menu_update_rules) { updateRules() }
         root.addView(updateButton, matchWidth())
@@ -161,6 +186,15 @@ class AppMenu(
             .setNegativeButton(R.string.menu_close, null)
             .show()
     }
+
+    private fun settingSwitch(textRes: Int, checked: Boolean, onChange: (Boolean) -> Unit): SwitchCompat =
+        SwitchCompat(context).apply {
+            setText(textRes)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            isChecked = checked
+            setPadding(0, dp(8), 0, dp(4))
+            setOnCheckedChangeListener { _, value -> onChange(value) }
+        }
 
     private fun actionButton(textRes: Int, action: () -> Unit): Button =
         Button(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
