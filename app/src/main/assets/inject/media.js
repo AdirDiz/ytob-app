@@ -19,9 +19,22 @@
   var commandedPauseAt = 0;   // when the app's own controls last asked for a pause
 
   // Short diagnostic log, readable in the app menu ("Журнал воспроизведения").
+  // A line repeated many times in a row (YouTube retrying a blocked pause) is sent once,
+  // then as a count when something else happens.
+  var lastLog = '';
+  var lastLogRepeats = 0;
+
   function log(text) {
     if (!isTop) return;
-    post({ type: 'log', msg: String(text).slice(0, 400) });
+    text = String(text).slice(0, 400);
+    if (text === lastLog) {
+      lastLogRepeats++;
+      return;
+    }
+    if (lastLogRepeats > 0) post({ type: 'log', msg: '(previous line repeated ' + lastLogRepeats + ' more times)' });
+    lastLog = text;
+    lastLogRepeats = 0;
+    post({ type: 'log', msg: text });
   }
 
   function callerStack() {
@@ -403,6 +416,10 @@
       '  width: 100vw !important; height: 100vh !important;',
       '  max-width: none !important; max-height: none !important; margin: 0 !important;',
       '  transform: none !important; z-index: 2147483647 !important; background: #000 !important; }',
+      // YouTube's own controls and their dark background are not needed (and cannot be
+      // tapped) while only the video is shown; they stay in place but invisible.
+      'html.' + FILL_CLASS + ' .' + PLAYER_CLASS + ' > :not(.html5-video-container) {',
+      '  opacity: 0 !important; pointer-events: none !important; }',
       'html.' + FILL_CLASS + ' .' + PLAYER_CLASS + ' .html5-video-container {',
       '  position: absolute !important; left: 0 !important; top: 0 !important;',
       '  width: 100% !important; height: 100% !important; transform: none !important; }',
