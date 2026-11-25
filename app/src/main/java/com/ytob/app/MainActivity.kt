@@ -111,6 +111,8 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
             injectionFallback = !injector.isDocumentStartSupported,
             onReload = { webView.reload() },
             onPlaybackChanged = ::onPlaybackSettingsChanged,
+            playbackLog = { hub.logText() },
+            clearPlaybackLog = { hub.clearLog() },
         )
         adBlocker.addListener(onAdBlockChanged)
 
@@ -310,7 +312,10 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         val browseUrl = previousNonPlayerUrl(playing)
         miniWebView = playing
         webView = createWebView()
+        // Videos in the feed must not start by themselves and take the sound from the mini player.
+        webView.settings.mediaPlaybackRequiresUserGesture = true
         root.addView(webView, 0, matchParent())
+        hub.log("app: mini player on")
         webView.loadUrl(browseUrl)
         MediaJs.fill(playing, true)
         layoutMiniPlayer()
@@ -394,7 +399,9 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         miniWebView = null
         removeMiniOverlay()
         destroyWebView(mini)
+        webView.settings.mediaPlaybackRequiresUserGesture = false
         hub.attach(webView)
+        hub.log("app: mini player closed")
     }
 
     // endregion
@@ -475,6 +482,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipEntering = false
+        hub.log("app: PiP " + if (isInPictureInPictureMode) "on" else "off")
         refreshPageVisibility()
         if (isInPictureInPictureMode) {
             menuButton.visibility = View.GONE
@@ -578,11 +586,13 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     override fun onStart() {
         super.onStart()
+        hub.log("app: on screen")
         allWebViews().forEach { MediaJs.setForeground(it, true) }
     }
 
     override fun onResume() {
         super.onResume()
+        hub.log("app: resumed")
         pipEntering = false
         allWebViews().forEach { it.onResume() }
     }
@@ -593,6 +603,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         // in PiP, or with background playback on and a video loaded.
         val keepPlaying = isInPictureInPictureMode || pipEntering ||
             (hub.settings.background && hub.state.hasMedia)
+        hub.log("app: paused, keep playing=$keepPlaying (pip=$isInPictureInPictureMode, video=${hub.state.hasMedia})")
         if (!keepPlaying) {
             hub.command("pause")
             allWebViews().forEach { it.onPause() }
@@ -602,6 +613,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     override fun onStop() {
         super.onStop()
+        hub.log("app: hidden, page kept visible=${keepPageVisible(miniWebView ?: webView)}")
         if (!isInPictureInPictureMode) {
             allWebViews().forEach { MediaJs.setForeground(it, false) }
         }

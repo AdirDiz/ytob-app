@@ -15,6 +15,23 @@
   var CFG = (typeof MEDIA_CONFIG === 'object' && MEDIA_CONFIG) || {};
   var spoof = !!CFG.background;
   var inBackground = false;
+  var isTop = window.top === window;
+  var commandedPauseAt = 0;   // when the app's own controls last asked for a pause
+
+  // Short diagnostic log, readable in the app menu ("Журнал воспроизведения").
+  function log(text) {
+    if (!isTop) return;
+    post({ type: 'log', msg: String(text).slice(0, 400) });
+  }
+
+  function callerStack() {
+    var stack = '';
+    try { stack = new Error().stack || ''; } catch (e) { /* ignore */ }
+    return stack.split('\n').slice(2, 5).map(function (line) {
+      return line.trim().replace(/^at /, '').replace(/https:\/\/[^/]+/g, '').slice(0, 90);
+    }).join(' < ');
+  }
+
 
   // ---------------------------------------------------------------- 1. Page visibility
 
@@ -56,6 +73,7 @@
   // Registered first (document start) and in the capture phase on window, so these run
   // before any listener of the page and can stop the event for all of them.
   function stopVisibilityEvent(e) {
+    log(e.type + (spoof ? ' (hidden from page)' : ''));
     if (spoof) e.stopImmediatePropagation();
   }
   window.addEventListener('visibilitychange', stopVisibilityEvent, true);
@@ -64,6 +82,7 @@
     window.addEventListener(type, function (e) {
       if (!spoof) return;
       if (type === 'blur' && e.target !== window) return;          // an element lost focus
+      log(type + ' (hidden from page)');
       e.stopImmediatePropagation();
     }, true);
   });
@@ -73,7 +92,38 @@
   }
 
   // Everything below works on the top page only (not in iframes).
-  if (window.top !== window) return;
+  if (!isTop) return;
+
+  // ---------------------------------------------------------------- Pause guard
+  // While background mode is on and the user cannot reach YouTube's own controls (app in
+  // the background, PiP, mini player, window without focus), a pause() that the app's
+  // controls did not ask for is YouTube stopping background playback: ignore it.
+  var nativePause = HTMLMediaElement.prototype.pause;
+  var lastPauseCallAt = 0;
+
+  function userCannotReachPlayer() {
+    return inBackground || fillOn || !windowFocused();
+  }
+
+  function shouldBlockPause(media) {
+    if (!spoof || !(media instanceof HTMLVideoElement) || media.ended) return false;
+    if (Date.now() - commandedPauseAt < 1500) return false;
+    // In these states YouTube's own buttons cannot be tapped (the app is hidden, the page
+    // has no focus, or only the video is shown), so the pause did not come from the user.
+    return userCannotReachPlayer();
+  }
+
+  var pauseHook = function pause() {
+    if (shouldBlockPause(this)) {
+      log('blocked pause() from ' + callerStack());
+      return undefined;
+    }
+    lastPauseCallAt = Date.now();
+    if (this instanceof HTMLVideoElement) log('pause() from ' + callerStack());
+    return nativePause.apply(this, arguments);
+  };
+  STEALTH.disguise(pauseHook, nativePause);
+  HTMLMediaElement.prototype.pause = pauseHook;
 
   // ---------------------------------------------------------------- 2. Bridge
 
@@ -244,6 +294,7 @@
     document.addEventListener(type, function (e) {
       if (!(e.target instanceof HTMLVideoElement)) return;
       if (type === 'pause') onPause(e.target);
+      if (type === 'play') log('play');
       schedule();
     }, true);
   });
@@ -253,19 +304,24 @@
 
   // While the app is in the background, a pause that did not come from the user (the app's
   // controls) is YouTube stopping the video because it thinks the page is hidden: resume it.
-  var commandedPauseAt = 0;
   var resumeTimes = [];
 
   function onPause(video) {
+    var bySite = Date.now() - lastPauseCallAt < 300;
+    log('paused' + (video.ended ? ' (ended)' : '') + (bySite ? '' : ' by the browser, not by pause()') +
+      ' bg=' + inBackground + ' focus=' + windowFocused() + ' fill=' + fillOn);
     if (!spoof || video.ended) return;
     if (!inBackground && windowFocused()) return;
     if (Date.now() - commandedPauseAt < 2000) return;
     var now = Date.now();
     resumeTimes = resumeTimes.filter(function (t) { return now - t < 60000; });
-    if (resumeTimes.length >= 5) return;
+    if (resumeTimes.length >= 8) { log('auto-resume limit reached'); return; }
     resumeTimes.push(now);
     setTimeout(function () {
-      if (video.paused && !video.ended && Date.now() - commandedPauseAt >= 2000) doPlay(video);
+      if (video.paused && !video.ended && Date.now() - commandedPauseAt >= 2000) {
+        log('auto-resume');
+        doPlay(video);
+      }
     }, 250);
   }
 
@@ -303,6 +359,7 @@
 
   function command(name, arg) {
     var v = findVideo();
+    log('command ' + name + (arg ? ' ' + arg : ''));
     switch (name) {
       case 'play': doPlay(v); break;
       case 'pause': doPause(v); break;
@@ -406,8 +463,8 @@
 
   var api = {
     command: command,
-    setBackground: function (on) { spoof = !!on; },
-    setForeground: function (foreground) { inBackground = !foreground; },
+    setBackground: function (on) { spoof = !!on; log('background mode ' + spoof); },
+    setForeground: function (foreground) { inBackground = !foreground; log('app ' + (foreground ? 'on screen' : 'hidden')); },
     fill: setFill,
     refresh: function () { send(true); }
   };
