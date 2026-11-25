@@ -42,6 +42,7 @@ import com.ytob.app.media.MediaActions
 import com.ytob.app.media.MediaFeature
 import com.ytob.app.media.MediaHub
 import com.ytob.app.media.MediaJs
+import com.ytob.app.style.StyleFeature
 import com.ytob.app.ui.AppMenu
 import com.ytob.app.ui.MenuButton
 import com.ytob.app.ui.MiniPlayerOverlay
@@ -71,6 +72,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     private lateinit var adBlocker: AdBlocker
     private lateinit var hub: MediaHub
     private lateinit var extras: ExtrasFeature
+    private lateinit var style: StyleFeature
     private lateinit var injector: ScriptInjector
     private lateinit var features: FeatureRegistry
     private lateinit var appMenu: AppMenu
@@ -107,8 +109,9 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         adBlocker = app.adBlocker
         hub = app.mediaHub
         extras = app.extras
+        style = app.style
         injector = ScriptInjector(this)
-        features = FeatureRegistry(listOf(MediaFeature(hub), AdBlockFeature(adBlocker), extras), injector)
+        features = FeatureRegistry(listOf(MediaFeature(hub), AdBlockFeature(adBlocker), extras, style), injector)
         appMenu = AppMenu(
             context = this,
             adBlocker = adBlocker,
@@ -122,6 +125,8 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
             skippedSegments = { extras.skippedCount.get() },
             playbackLog = { hub.logText() },
             clearPlaybackLog = { hub.clearLog() },
+            style = style,
+            onStyleChanged = ::onStyleSettingsChanged,
         )
         adBlocker.addListener(onAdBlockChanged)
 
@@ -302,6 +307,16 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     private fun onExtrasSettingsChanged() {
         allWebViews().forEach { features.installScripts(it) }
         extras.applySettings(allWebViews())
+    }
+
+    /**
+     * Look switches or user.css / user.js changed: styles switch at once on the open pages;
+     * a changed user.js needs a reload of the page the user browses (not of a mini player).
+     */
+    private fun onStyleSettingsChanged(reload: Boolean) {
+        allWebViews().forEach { features.installScripts(it) }
+        style.applySettings(allWebViews())
+        if (reload) webView.reload()
     }
 
     /** Media notifications work without it, but some phones hide them until it is granted. */

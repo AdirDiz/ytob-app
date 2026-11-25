@@ -84,3 +84,33 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
 - Menu section "SponsorBlock и дизлайки": SponsorBlock on/off, categories, seek bar marks, dislikes on/off.
   Changes apply to the open page at once. The playback log shows what was found and skipped
   (`sponsorblock:` and `dislikes:` lines).
+
+## Look of the pages and user.css / user.js (Stage 5)
+
+- `style/StyleFeature` adds two page modules. `assets/inject/layout.js` holds every selector and size of
+  the styling; `assets/inject/style.js` applies it. Menu section "Вид" (`style/StyleSettings`):
+  - "Компактные шторки, меню и комментарии" (on by default): a bottom sheet (any element from
+    `sheetCandidates` that is fixed or absolute, full width and attached to the bottom of the screen) is
+    marked `data-ytob-sheet` and becomes a floating card with 8px margins, 16px corners and at most 560px
+    wide; its rows are 44px with 14px text. Comments, the description and the panel title get smaller text,
+    avatars and spacing. The comments/description panels are only made compact, not floating.
+  - "Скрыть Shorts" (off by default): Shorts shelves, single Shorts in lists, the bottom-bar button and the
+    channel tab.
+  - "Скрыть промо и лишние блоки" (on by default): Premium offers, surveys, info panels, merch, tickets…
+  - "Свой CSS и JS": the user's own `user.css` and `user.js`.
+  Switches apply to the open page at once (`window.__ytobStyle.setConfig`).
+- Every list of `layout.js` can be replaced or extended without an app update with a `"layout"` object in
+  `rules.json` (`{"layout": {"shortsExtra": ["…"], "compactExtra": ["css rule"]}}`) and a higher `version`.
+  Sizes are CSS variables (`--ytob-item-font`, `--ytob-sheet-max-width`, …) that `user.css` can override.
+- The log has a `layout:` line for every bottom sheet and panel found (element, size, row height, font),
+  so selectors can be fixed from a phone log.
+- `user.css` and `user.js` are downloaded by "Обновить фильтры" from the folder of the rules file
+  (by default `https://raw.githubusercontent.com/AdirDiz/ytob-rules/main/user.css` and `user.js`), kept in
+  the app's storage (`style/UserFiles`), and fall back to `assets/user/` until the first download or when
+  the repository has no such file (404). They have no version number: whatever the repository has wins.
+  - `user.css` is added last, applied at once.
+  - `user.js` runs as its own document-start script (`WebFeature.separateScripts`), top frame only, so a
+    syntax error in it cannot stop ad blocking or the other modules. It gets helpers `ytob.ready`,
+    `ytob.onPage`, `ytob.addStyle`, `ytob.log` (lines `user.js:` in the log); runtime errors are logged. A
+    file with only comments is not injected. A changed `user.js` reloads the page.
+  - Menu → "Как поправить свой CSS и JS…" explains it and opens the files' GitHub editor.

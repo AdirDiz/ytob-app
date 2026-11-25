@@ -26,7 +26,7 @@ class FeatureRegistry(
         val modules = features.flatMap { it.scriptModules() }
         val globals = LinkedHashMap<String, String>()
         features.forEach { globals.putAll(it.scriptGlobals()) }
-        injector.install(webView, modules, globals)
+        injector.install(webView, modules, globals, features.flatMap { it.separateScripts() })
     }
 
     fun onPageStarted(webView: WebView, url: String) {

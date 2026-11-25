@@ -30,7 +30,7 @@ jobs:
         run: python3 -c "import json; r = json.load(open('app/src/main/assets/rules.json')); assert r['version'] > 0; print('rules version', r['version'])"
 
       - name: Check injected scripts
-        run: for f in app/src/main/assets/inject/*.js; do node --check "$f" || exit 1; done
+        run: for f in app/src/main/assets/inject/*.js app/src/main/assets/user/user.js; do node --check "$f" || exit 1; done
 
       - name: Build signed APK
         run: |

@@ -22,13 +22,18 @@ import com.ytob.app.adblock.RulesRepository
 import com.ytob.app.extras.ExtrasSettings
 import com.ytob.app.extras.SegmentCategory
 import com.ytob.app.media.PlaybackSettings
+import com.ytob.app.style.StyleFeature
+import com.ytob.app.style.UserFiles
+import android.net.Uri
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
 /**
  * The app menu: rules status, ad blocking on/off, playback switches ("Фон", "PiP",
- * mini player), SponsorBlock (on/off, categories, seek bar marks), dislike counts, "Обновить фильтры", rules source and page reload. Changes of rules or of the switch reach the page through [AdBlocker]'s
+ * mini player), SponsorBlock (on/off, categories, seek bar marks), dislike counts, the look of
+ * the page (compact sheets, hide Shorts / clutter, user.css and user.js), "Обновить фильтры"
+ * (rules and the user files), rules source and page reload. Changes of rules or of the switch reach the page through [AdBlocker]'s
  * listeners, which the activity uses to re-register the scripts and reload.
  */
 class AppMenu(
@@ -44,6 +49,9 @@ class AppMenu(
     private val skippedSegments: () -> Int,
     private val playbackLog: () -> String,
     private val clearPlaybackLog: () -> Unit,
+    private val style: StyleFeature,
+    /** Look settings or user files changed; true when the page must reload (user.js). */
+    private val onStyleChanged: (reload: Boolean) -> Unit,
 ) {
 
     private var dialog: AlertDialog? = null
@@ -119,6 +127,27 @@ class AppMenu(
             onExtrasChanged()
         }, matchWidth())
 
+        val look = style.settings
+        root.addView(sectionTitle(R.string.menu_style_section))
+        root.addView(settingSwitch(R.string.menu_compact_switch, look.compact) { checked ->
+            look.compact = checked
+            onStyleChanged(false)
+        }, matchWidth())
+        root.addView(settingSwitch(R.string.menu_shorts_switch, look.hideShorts) { checked ->
+            look.hideShorts = checked
+            onStyleChanged(false)
+        }, matchWidth())
+        root.addView(settingSwitch(R.string.menu_clutter_switch, look.hideClutter) { checked ->
+            look.hideClutter = checked
+            onStyleChanged(false)
+        }, matchWidth())
+        root.addView(settingSwitch(R.string.menu_user_files_switch, look.userFiles) { checked ->
+            look.userFiles = checked
+            onStyleChanged(StyleFeature.hasCode(style.userJs.text))
+            refreshStatus()
+        }, matchWidth())
+        root.addView(actionButton(R.string.menu_user_files_help) { showUserFilesHelp() }, matchWidth())
+
         updateButton = actionButton(R.string.menu_update_rules) { updateRules() }
         root.addView(updateButton, matchWidth())
         root.addView(actionButton(R.string.menu_source) { editSource() }, matchWidth())
@@ -157,18 +186,38 @@ class AppMenu(
         }
         lines += context.getString(R.string.menu_blocked, adBlocker.blockedCount.get())
         lines += context.getString(R.string.menu_skipped, skippedSegments())
+        lines += context.getString(
+            R.string.menu_user_files_status,
+            originText(style.userCss),
+            if (StyleFeature.hasCode(style.userJs.text)) originText(style.userJs) else context.getString(R.string.user_js_empty),
+        )
+        if (!style.settings.userFiles) lines += context.getString(R.string.menu_user_files_off)
         if (injectionFallback) lines += context.getString(R.string.menu_injection_fallback)
         statusText.text = lines.joinToString("\n")
     }
 
+    /** "Обновить фильтры": rules.json and, from the same place, user.css and user.js. */
     private fun updateRules() {
         updateButton.isEnabled = false
         updateButton.setText(R.string.menu_updating)
-        adBlocker.updateRules { result ->
+        var rulesMessage: String? = null
+        var filesResult: UserFiles.UpdateResult? = null
+
+        fun finish() {
+            val rulesText = rulesMessage ?: return
+            val files = filesResult ?: return
             updateButton.isEnabled = true
             updateButton.setText(R.string.menu_update_rules)
             refreshStatus()
-            val message = when (result) {
+            Toast.makeText(context, rulesText + "\n" + userFilesMessage(files), Toast.LENGTH_LONG).show()
+            if (files.changed.isNotEmpty()) {
+                val jsChanged = UserFiles.Kind.JS in files.changed && style.settings.userFiles
+                onStyleChanged(jsChanged)
+            }
+        }
+
+        adBlocker.updateRules { result ->
+            rulesMessage = when (result) {
                 is RulesRepository.UpdateResult.Updated ->
                     context.getString(R.string.rules_updated, result.rules.version)
                 is RulesRepository.UpdateResult.AlreadyLatest ->
@@ -176,7 +225,63 @@ class AppMenu(
                 is RulesRepository.UpdateResult.Failed ->
                     context.getString(R.string.rules_failed, result.reason)
             }
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            finish()
+        }
+        style.update(adBlocker.sources()) { result ->
+            filesResult = result
+            finish()
+        }
+    }
+
+    private fun userFilesMessage(result: UserFiles.UpdateResult): String {
+        result.error?.let { return context.getString(R.string.user_files_failed, it) }
+        if (result.changed.isEmpty()) return context.getString(R.string.user_files_same)
+        return context.getString(R.string.user_files_updated, result.changed.joinToString { it.fileName })
+    }
+
+    private fun originText(file: UserFiles.Loaded): String = context.getString(
+        if (file.origin == UserFiles.Origin.DOWNLOADED) R.string.user_file_downloaded else R.string.user_file_bundled
+    )
+
+    /** How to edit user.css and user.js from the phone, with links to their editors on GitHub. */
+    private fun showUserFilesHelp() {
+        val source = adBlocker.sources().first()
+        val cssUrl = style.fileUrl(source, UserFiles.Kind.CSS).orEmpty()
+        val jsUrl = style.fileUrl(source, UserFiles.Kind.JS).orEmpty()
+        val text = TextView(context).apply {
+            this.text = context.getString(R.string.user_files_help, cssUrl, jsUrl)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setLineSpacing(0f, 1.15f)
+            setTextIsSelectable(true)
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(R.string.menu_user_files_help)
+            .setView(ScrollView(context).apply { addView(text) })
+            .setNegativeButton(R.string.menu_close, null)
+        githubEditUrl(cssUrl)?.let { url ->
+            dialog.setPositiveButton(R.string.user_files_edit_css) { _, _ -> openUrl(url) }
+        }
+        githubEditUrl(jsUrl)?.let { url ->
+            dialog.setNeutralButton(R.string.user_files_edit_js) { _, _ -> openUrl(url) }
+        }
+        dialog.show()
+    }
+
+    /** raw.githubusercontent.com/OWNER/REPO/BRANCH/PATH → github.com/OWNER/REPO/edit/BRANCH/PATH */
+    private fun githubEditUrl(rawUrl: String): String? {
+        val uri = Uri.parse(rawUrl)
+        if (uri.host != "raw.githubusercontent.com") return null
+        val parts = uri.pathSegments
+        if (parts.size < 4) return null
+        return "https://github.com/${parts[0]}/${parts[1]}/edit/${parts[2]}/" + parts.drop(3).joinToString("/")
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            toast(R.string.no_app_for_link)
         }
     }
 

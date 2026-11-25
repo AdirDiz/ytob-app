@@ -20,11 +20,11 @@ import java.util.WeakHashMap
  */
 class ScriptInjector(private val context: Context) {
 
-    private val handlers = WeakHashMap<WebView, ScriptHandler>()
+    private val handlers = WeakHashMap<WebView, List<ScriptHandler>>()
     private val assetCache = HashMap<String, String>()
 
     /** Scripts used by the fallback path when document-start injection is not supported. */
-    private val fallbackScripts = WeakHashMap<WebView, String>()
+    private val fallbackScripts = WeakHashMap<WebView, List<String>>()
 
     val isDocumentStartSupported: Boolean
         get() = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -33,28 +33,56 @@ class ScriptInjector(private val context: Context) {
      * Replaces whatever this injector registered on [webView] with [modules]. [globals] maps
      * variable names to JSON values visible to every module. An empty module list removes the
      * injection. Takes effect on the next page load.
+     *
+     * [separate] are complete scripts that are not ours to check (the user's own user.js).
+     * Each one is registered as its own document-start script after the modules, so a syntax
+     * error in it cannot stop ad blocking or anything else.
      */
-    fun install(webView: WebView, modules: List<String>, globals: Map<String, String>) {
-        handlers.remove(webView)?.remove()
+    fun install(
+        webView: WebView,
+        modules: List<String>,
+        globals: Map<String, String>,
+        separate: List<String> = emptyList(),
+    ) {
+        handlers.remove(webView)?.forEach { it.remove() }
         fallbackScripts.remove(webView)
-        if (modules.isEmpty()) return
-        val script = buildScript(modules, globals)
+        val scripts = mutableListOf<String>()
+        if (modules.isNotEmpty()) scripts += buildScript(modules, globals)
+        separate.filter { it.isNotBlank() }.forEach { scripts += wrapSeparate(it) }
+        if (scripts.isEmpty()) return
         if (isDocumentStartSupported) {
+            val registered = mutableListOf<ScriptHandler>()
             try {
-                handlers[webView] = WebViewCompat.addDocumentStartJavaScript(webView, script, ORIGINS)
+                scripts.forEach { registered += WebViewCompat.addDocumentStartJavaScript(webView, it, ORIGINS) }
+                handlers[webView] = registered
                 return
             } catch (e: Exception) {
+                registered.forEach { it.remove() }
                 Log.w(TAG, "document-start injection failed, using fallback", e)
             }
         }
-        fallbackScripts[webView] = script
+        fallbackScripts[webView] = scripts
     }
 
     /** Fallback for old WebViews: inject as early as the WebView allows (page start). */
     fun onPageStarted(webView: WebView, url: String) {
-        val script = fallbackScripts[webView] ?: return
+        val scripts = fallbackScripts[webView] ?: return
         if (!isYouTube(url)) return
-        webView.evaluateJavascript(script, null)
+        scripts.forEach { webView.evaluateJavascript(it, null) }
+    }
+
+    /** A user script in its own scope, once per page, top frame of YouTube pages only. */
+    private fun wrapSeparate(code: String): String {
+        val sb = StringBuilder()
+        sb.append("(function(){\n")
+        sb.append("if (!/(^|\\.)youtube\\.com$/.test(location.hostname)) return;\n")
+        sb.append("if (window.top !== window) return;\n")
+        sb.append("var key = '__ytobUser' + ").append(code.hashCode()).append(";\n")
+        sb.append("if (window[key]) return;\n")
+        sb.append("try { Object.defineProperty(window, key, { value: true }); } catch (e) { return; }\n")
+        sb.append(code).append("\n")
+        sb.append("})();")
+        return sb.toString()
     }
 
     private fun buildScript(modules: List<String>, globals: Map<String, String>): String {
