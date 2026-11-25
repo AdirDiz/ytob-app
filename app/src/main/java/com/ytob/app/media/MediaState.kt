@@ -26,6 +26,9 @@ data class MediaState(
 ) {
     val isWatchPage: Boolean get() = kind == "watch"
 
+    /** Shorts: the app's rewind/forward buttons switch to the previous/next Short instead. */
+    val isShorts: Boolean get() = kind == "shorts"
+
     companion object {
         val EMPTY = MediaState(
             hasMedia = false, kind = "", playing = false, positionMs = 0, durationMs = 0, rate = 1f,

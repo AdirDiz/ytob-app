@@ -55,6 +55,11 @@
         'padding-right:var(--ytob-item-pad)!important;min-height:var(--ytob-item-height)!important'),
       rules(items.map(function (s) { return s + ' :is(span,div,p,h3,h4,a,button)'; }),
         'font-size:inherit!important;line-height:inherit!important'),
+      // Whatever YouTube calls its rows: all text in a sheet gets the menu size.
+      sheet + ' :is(span,a,button,p,h2,h3,h4,yt-formatted-string,.yt-core-attributed-string)' +
+        '{font-size:var(--ytob-item-font)!important;line-height:20px!important}',
+      sheet + ' :is(button,a,[role="button"]):not(:has(button,a,[role="button"]))' +
+        '{min-height:var(--ytob-item-height)!important;padding-top:0!important;padding-bottom:0!important}',
       rules(items.map(function (s) { return s + ' :is(yt-icon,c3-icon,.yt-icon-shape)'; }),
         'width:var(--ytob-item-icon)!important;height:var(--ytob-item-icon)!important'),
       // Comments.
@@ -136,6 +141,17 @@
     try { return !!(el.closest(panelSelector) || el.querySelector(panelSelector)); } catch (e) { return false; }
   }
 
+  // "float" when left/right/bottom can be moved safely: fixed, or absolute inside a box that
+  // covers the screen (a full-screen overlay).
+  function kindOf(el, cs, vw, vh) {
+    if (cs.bottom === 'auto') return 'wide';
+    if (cs.position === 'fixed') return 'float';
+    var box = el.offsetParent;
+    if (!box) return 'wide';
+    var r = box.getBoundingClientRect();
+    return Math.abs(r.bottom - vh) <= 4 && r.width >= vw * 0.98 && r.left <= 2 ? 'float' : 'wide';
+  }
+
   function unmarkSheets() {
     var marked = document.querySelectorAll('[' + SHEET + ']');
     for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(SHEET);
@@ -190,7 +206,7 @@
       var cs = getComputedStyle(el);
       if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
       if (cs.visibility === 'hidden' || cs.display === 'none') continue;
-      var kind = cs.position === 'fixed' && cs.bottom !== 'auto' ? 'float' : 'wide';
+      var kind = kindOf(el, cs, vw, vh);
       el.setAttribute(SHEET, kind);
       reportSheet(el, kind, rect);
     }
@@ -199,6 +215,53 @@
       try { panels = document.querySelectorAll(panelSelector); } catch (e) { panels = []; }
       for (var j = 0; j < panels.length; j++) {
         if (panels[j].getBoundingClientRect().height > 80) reportPanel(panels[j]);
+      }
+    }
+  }
+
+  // Fallback that needs no class names: the element at the bottom centre of the screen and its
+  // parents. The outermost one that is fixed or absolute, full width, attached to the bottom
+  // and not the whole screen is the sheet.
+  var EXCLUDE = 'ytm-pivot-bar-renderer, #movie_player, .html5-video-player, video, ytm-mobile-topbar-renderer';
+
+  function sheetLike(el, vw, vh) {
+    var rect = el.getBoundingClientRect();
+    if (rect.height < 80 || rect.height > vh * 0.92 || rect.width < vw * 0.9) return null;
+    if (Math.abs(rect.bottom - vh) > 4) return null;
+    var cs = getComputedStyle(el);
+    if (cs.position !== 'fixed' && cs.position !== 'absolute') return null;
+    if (cs.visibility === 'hidden' || cs.display === 'none') return null;
+    return { rect: rect, kind: kindOf(el, cs, vw, vh) };
+  }
+
+  function probe() {
+    if (!config.compact || !document.body) return;
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var points = [[vw / 2, vh - 24], [vw / 2, vh * 0.8]];
+    for (var p = 0; p < points.length; p++) {
+      var hit = document.elementFromPoint(points[p][0], points[p][1]);
+      if (!hit) continue;
+      if (hit.closest('[' + SHEET + ']')) return;
+      var best = null;
+      var fixed = [];
+      for (var el = hit; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        try { if (el.matches(EXCLUDE)) { best = null; fixed = []; break; } } catch (e) { /* ignore */ }
+        if (inPanel(el)) { best = null; fixed = []; break; }
+        var found = sheetLike(el, vw, vh);
+        if (found) best = { el: el, found: found };
+        else if (getComputedStyle(el).position === 'fixed') fixed.push(el);
+      }
+      if (best) {
+        best.el.setAttribute(SHEET, best.found.kind);
+        reportSheet(best.el, best.found.kind + ' (by position)', best.found.rect);
+        return;
+      }
+      if (fixed.length) {
+        var r = fixed[0].getBoundingClientRect();
+        logOnce('miss:' + describe(fixed[0]), 'no sheet at bottom; fixed ' + describe(fixed[0]) + ' ' +
+          Math.round(r.width) + 'x' + Math.round(r.height) + ' bottom ' + Math.round(r.bottom) + '/' + vh +
+          ', hit ' + describe(hit));
       }
     }
   }
@@ -212,8 +275,8 @@
   // A sheet opens after a tap; it slides in, so look again once its animation has ended.
   function afterTap() {
     if (!config.compact) return;
-    setTimeout(scan, 250);
-    setTimeout(scan, 700);
+    setTimeout(function () { scan(); probe(); }, 300);
+    setTimeout(function () { scan(); probe(); }, 800);
   }
 
   function start() {

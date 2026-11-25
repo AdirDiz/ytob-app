@@ -231,14 +231,26 @@ class MediaHub(context: Context) {
                 s.reportedAt,
             )
             .addCustomAction(
-                PlaybackState.CustomAction.Builder(
-                    CUSTOM_REWIND, appContext.getString(R.string.media_rewind), R.drawable.ic_media_rewind,
-                ).build()
+                if (s.isShorts) {
+                    PlaybackState.CustomAction.Builder(
+                        CUSTOM_REWIND, appContext.getString(R.string.media_previous), R.drawable.ic_media_previous,
+                    ).build()
+                } else {
+                    PlaybackState.CustomAction.Builder(
+                        CUSTOM_REWIND, appContext.getString(R.string.media_rewind), R.drawable.ic_media_rewind,
+                    ).build()
+                }
             )
             .addCustomAction(
-                PlaybackState.CustomAction.Builder(
-                    CUSTOM_FORWARD, appContext.getString(R.string.media_forward), R.drawable.ic_media_forward,
-                ).build()
+                if (s.isShorts) {
+                    PlaybackState.CustomAction.Builder(
+                        CUSTOM_FORWARD, appContext.getString(R.string.media_next), R.drawable.ic_media_next,
+                    ).build()
+                } else {
+                    PlaybackState.CustomAction.Builder(
+                        CUSTOM_FORWARD, appContext.getString(R.string.media_forward), R.drawable.ic_media_forward,
+                    ).build()
+                }
             )
             .build()
     }
