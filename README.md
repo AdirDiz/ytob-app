@@ -69,8 +69,11 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   fullscreen (no note while only the video is shown). Categories (menu → "Что проматывать…"): sponsor,
   self-promotion and "subscribe" reminders by default; intro, outro, non-music part of music videos and
   filler can be added.
-- `assets/inject/dislikes.js`: the count from `returnyoutubedislikeapi.com` goes into YouTube's own dislike
-  button, styled like the like count; it follows the user's own tap. Watch pages only.
+- `assets/inject/dislikes.js`: counts from `returnyoutubedislikeapi.com` go into YouTube's own buttons in a
+  compact 12px style: dislikes always, likes when YouTube shows no like count itself. They follow the user's own
+  taps. Watch pages only.
+- Seek bar marks: the bar is found by the `seekbar.bar` selectors, or else as the widest thin element with
+  "progress" in its class inside the player. If none is found, the log lists the player's progress elements.
 - `assets/inject/selectors.js` holds every YouTube selector these features use. If YouTube changes its layout,
   fix the lists there, or override them without an app update with a `"selectors"` object in `rules.json`
   (same shape, e.g. `{"selectors": {"dislike": {"button": ["…"]}}}`) and a higher `version`.
