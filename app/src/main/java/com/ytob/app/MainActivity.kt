@@ -522,7 +522,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         val s = hub.state
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(pipAspect(s.width, s.height))
-            .setActions(pipActions(s.playing))
+            .setActions(pipActions(s.playing, s.isShorts))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(wantsAutoPip())
             builder.setSeamlessResizeEnabled(false)
@@ -540,14 +540,23 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         }
     }
 
-    private fun pipActions(playing: Boolean): List<RemoteAction> = listOf(
-        remoteAction(R.drawable.ic_media_rewind, R.string.media_rewind, MediaActions.REWIND),
+    /** Shorts get previous / next instead of rewind / forward. */
+    private fun pipActions(playing: Boolean, shorts: Boolean): List<RemoteAction> = listOf(
+        if (shorts) {
+            remoteAction(R.drawable.ic_media_previous, R.string.media_previous, MediaActions.PREVIOUS)
+        } else {
+            remoteAction(R.drawable.ic_media_rewind, R.string.media_rewind, MediaActions.REWIND)
+        },
         if (playing) {
             remoteAction(R.drawable.ic_media_pause, R.string.media_pause, MediaActions.PAUSE)
         } else {
             remoteAction(R.drawable.ic_media_play, R.string.media_play, MediaActions.PLAY)
         },
-        remoteAction(R.drawable.ic_media_forward, R.string.media_forward, MediaActions.FORWARD),
+        if (shorts) {
+            remoteAction(R.drawable.ic_media_next, R.string.media_next, MediaActions.NEXT)
+        } else {
+            remoteAction(R.drawable.ic_media_forward, R.string.media_forward, MediaActions.FORWARD)
+        },
     )
 
     private fun remoteAction(icon: Int, title: Int, action: String): RemoteAction {
@@ -559,7 +568,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     private fun updatePipParams() {
         if (!pipSupported()) return
         val s = hub.state
-        val key = "${wantsAutoPip()}|${s.playing}|${s.width}x${s.height}"
+        val key = "${wantsAutoPip()}|${s.playing}|${s.isShorts}|${s.width}x${s.height}"
         if (key == lastPipKey) return
         lastPipKey = key
         try {

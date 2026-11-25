@@ -48,6 +48,7 @@
     <string name="media_rewind">Назад на 10 секунд</string>
     <string name="media_forward">Вперёд на 10 секунд</string>
     <string name="media_next">Следующее видео</string>
+    <string name="media_previous">Предыдущее видео</string>
     <string name="media_close">Закрыть</string>
     <string name="mini_expand">Развернуть видео</string>
     <string name="menu_version">Версия приложения: %1$s</string>

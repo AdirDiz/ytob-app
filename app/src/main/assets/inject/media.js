@@ -260,8 +260,8 @@
       artist: meta.artist,
       artwork: meta.artwork,
       ad: isAdShowing(),
-      next: !!handlers.nexttrack,
-      prev: !!handlers.previoustrack,
+      next: !!handlers.nexttrack || kind === 'shorts',
+      prev: !!handlers.previoustrack || kind === 'shorts',
       url: location.href
     };
   }
@@ -370,9 +370,120 @@
     try { video.currentTime = seconds; } catch (e) { /* not seekable */ }
   }
 
+  // ---------------------------------------------------------------- Shorts: previous / next
+  // m.youtube.com shows Shorts as a vertical list that snaps to one Short per screen. The app's
+  // rewind / forward / previous / next buttons (PiP, notification, lock screen, headset) move
+  // that list one screen up or down. If the list does not move, the arrow keys are tried.
+
+  function scrollerOf(video) {
+    var vh = window.innerHeight || 1;
+    var list = [];
+    for (var el = video && video.parentElement; el; el = el.parentElement) list.push(el);
+    var extra = document.querySelectorAll('#player-shorts-container, [class*="reel" i], [id*="shorts" i], [class*="shorts" i]');
+    for (var i = 0; i < extra.length && i < 200; i++) list.push(extra[i]);
+    for (var j = 0; j < list.length; j++) {
+      var el2 = list[j];
+      if (el2 === document.body || el2 === document.documentElement) continue;
+      if (el2.scrollHeight - el2.clientHeight < vh * 0.5) continue;
+      var oy = getComputedStyle(el2).overflowY;
+      if (oy === 'auto' || oy === 'scroll' || oy === 'hidden') return el2;
+    }
+    var page = document.scrollingElement || document.documentElement;
+    return page && page.scrollHeight - page.clientHeight >= vh * 0.5 ? page : null;
+  }
+
+  function describeEl(el) {
+    if (!el) return 'none';
+    var cls = (el.getAttribute && el.getAttribute('class') || '').trim().split(/\s+/).slice(0, 2).join('.');
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '');
+  }
+
+  var stepAt = 0;
+
+  function shortsStep(dir, why) {
+    var now = Date.now();
+    if (now - stepAt < 700) return;   // a double press, or "ended" together with the loop check
+    stepAt = now;
+    var before = location.href;
+    var video = findVideo();
+    var scroller = scrollerOf(video);
+    var top = scroller ? scroller.scrollTop : 0;
+    log('shorts: ' + (dir > 0 ? 'next' : 'previous') + ' (' + why + '), list ' + describeEl(scroller));
+    if (scroller) {
+      var step = scroller === document.scrollingElement ? window.innerHeight : scroller.clientHeight;
+      try { scroller.scrollBy({ top: dir * step, behavior: 'smooth' }); } catch (e) { scroller.scrollTop = top + dir * step; }
+    }
+    setTimeout(function () {
+      var moved = location.href !== before || (scroller && Math.abs(scroller.scrollTop - top) > 20);
+      if (moved) {
+        log('shorts: moved to ' + location.pathname);
+        setTimeout(function () { var v = findVideo(); if (v && v.paused) doPlay(v); }, 600);
+        return;
+      }
+      var key = dir > 0 ? 'ArrowDown' : 'ArrowUp';
+      var code = dir > 0 ? 40 : 38;
+      [document.activeElement || document.body, document].forEach(function (target) {
+        try {
+          target.dispatchEvent(new KeyboardEvent('keydown', { key: key, code: key, keyCode: code, which: code, bubbles: true }));
+        } catch (e) { /* ignore */ }
+      });
+      setTimeout(function () {
+        log('shorts: ' + (location.href !== before ? 'moved to ' + location.pathname + ' by key' : 'did not move'));
+      }, 800);
+    }, 900);
+  }
+
+  // A Short loops forever. While it is shown minimized (PiP, background) the next one starts
+  // instead: looping is switched off so "ended" fires; if YouTube loops anyway, a jump from the
+  // end back to the start counts as the end too.
+  var loopChanged = null;
+  var lastShortTime = 0;
+
+  function minimized() {
+    return fillOn || inBackground;
+  }
+
+  function watchShortLoop() {
+    var v = findVideo();
+    if (pageKind() !== 'shorts' || !v) {
+      if (loopChanged && loopChanged !== v) loopChanged = null;
+      lastShortTime = 0;
+      return;
+    }
+    if (minimized()) {
+      if (v.loop) { v.loop = false; loopChanged = v; }
+    } else if (loopChanged === v) {
+      v.loop = true;
+      loopChanged = null;
+    }
+  }
+
+  document.addEventListener('timeupdate', function (e) {
+    var v = e.target;
+    if (!(v instanceof HTMLVideoElement) || pageKind() !== 'shorts') return;
+    watchShortLoop();
+    var t = v.currentTime || 0;
+    var d = v.duration;
+    if (minimized() && isFinite(d) && d > 2 && lastShortTime > d - 1.2 && t < 1) shortsStep(1, 'looped');
+    lastShortTime = t;
+  }, true);
+
+  document.addEventListener('ended', function (e) {
+    if (!(e.target instanceof HTMLVideoElement) || pageKind() !== 'shorts' || !minimized()) return;
+    shortsStep(1, 'ended');
+  }, true);
+
+  setInterval(watchShortLoop, 1000);
+
   function command(name, arg) {
     var v = findVideo();
     log('command ' + name + (arg ? ' ' + arg : ''));
+    if (pageKind() === 'shorts' && (name === 'seekBy' || name === 'next' || name === 'prev')) {
+      var dir = name === 'next' || (name === 'seekBy' && (arg || 0) > 0) ? 1 : -1;
+      shortsStep(dir, 'button');
+      schedule();
+      return;
+    }
     switch (name) {
       case 'play': doPlay(v); break;
       case 'pause': doPause(v); break;

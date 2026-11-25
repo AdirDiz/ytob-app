@@ -62,16 +62,25 @@ class PlaybackService : Service() {
 
     private fun buildNotification(): Notification {
         val s = hub.state
-        val actions = mutableListOf(
-            action(R.drawable.ic_media_rewind, R.string.media_rewind, MediaActions.REWIND),
-            if (s.playing) {
-                action(R.drawable.ic_media_pause, R.string.media_pause, MediaActions.PAUSE)
-            } else {
-                action(R.drawable.ic_media_play, R.string.media_play, MediaActions.PLAY)
-            },
-            action(R.drawable.ic_media_forward, R.string.media_forward, MediaActions.FORWARD),
-        )
-        if (s.canNext) actions += action(R.drawable.ic_media_next, R.string.media_next, MediaActions.NEXT)
+        val playPause = if (s.playing) {
+            action(R.drawable.ic_media_pause, R.string.media_pause, MediaActions.PAUSE)
+        } else {
+            action(R.drawable.ic_media_play, R.string.media_play, MediaActions.PLAY)
+        }
+        // Shorts: previous / next Short instead of rewind / forward.
+        val actions = if (s.isShorts) {
+            mutableListOf(
+                action(R.drawable.ic_media_previous, R.string.media_previous, MediaActions.PREVIOUS),
+                playPause,
+                action(R.drawable.ic_media_next, R.string.media_next, MediaActions.NEXT),
+            )
+        } else {
+            mutableListOf(
+                action(R.drawable.ic_media_rewind, R.string.media_rewind, MediaActions.REWIND),
+                playPause,
+                action(R.drawable.ic_media_forward, R.string.media_forward, MediaActions.FORWARD),
+            ).also { if (s.canNext) it += action(R.drawable.ic_media_next, R.string.media_next, MediaActions.NEXT) }
+        }
         actions += action(R.drawable.ic_media_close, R.string.media_close, MediaActions.CLOSE)
 
         val openApp = PendingIntent.getActivity(

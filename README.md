@@ -102,6 +102,9 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
 - Every list of `layout.js` can be replaced or extended without an app update with a `"layout"` object in
   `rules.json` (`{"layout": {"shortsExtra": ["…"], "compactExtra": ["css rule"]}}`) and a higher `version`.
   Sizes are CSS variables (`--ytob-item-font`, `--ytob-sheet-max-width`, …) that `user.css` can override.
+- Besides the class names, a sheet is also found by position: after a tap, the element at the bottom
+  centre of the screen and its parents are checked (fixed/absolute, full width, at the bottom). All text in a
+  marked sheet gets the menu size, and its innermost buttons/links the row height.
 - The log has a `layout:` line for every bottom sheet and panel found (element, size, row height, font),
   so selectors can be fixed from a phone log.
 - `user.css` and `user.js` are downloaded by "Обновить фильтры" from the folder of the rules file
@@ -114,3 +117,13 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
     `ytob.onPage`, `ytob.addStyle`, `ytob.log` (lines `user.js:` in the log); runtime errors are logged. A
     file with only comments is not injected. A changed `user.js` reloads the page.
   - Menu → "Как поправить свой CSS и JS…" explains it and opens the files' GitHub editor.
+
+## Shorts in PiP and in the background
+
+- On a Shorts page the app's rewind / forward / previous / next buttons (PiP, notification, lock screen,
+  headset) switch to the previous / next Short (`shortsStep` in `media.js`: the Shorts list is scrolled one
+  screen; if it does not move, ArrowUp/ArrowDown are sent). PiP and the notification show previous / next
+  icons for Shorts.
+- While a Short plays minimized (PiP or app in the background), it does not loop: `loop` is switched off and
+  the next Short starts when it ends (a jump from the end back to the start also counts). Back on screen,
+  looping is restored. Log lines start with `shorts:`.
