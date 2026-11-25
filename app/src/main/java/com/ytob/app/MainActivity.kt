@@ -167,6 +167,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         })
 
         hub.addListener(onMediaChanged)
+        hub.onLeaveVideo = ::onLeaveVideo
         hub.attach(webView)
 
         val restored = savedInstanceState?.let { webView.restoreState(it) } != null
@@ -272,6 +273,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         allWebViews().forEach {
             features.installScripts(it)
             MediaJs.setBackground(it, background)
+            MediaJs.setMini(it, hub.settings.miniPlayer)
         }
         hub.onSettingsChanged()
         refreshPageVisibility()
@@ -307,9 +309,9 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
      * So the WebView with the video stays alive, shrinks to a corner and shows only the video,
      * and a second WebView opens the page the user came from.
      */
-    private fun enterMiniPlayer() {
+    private fun enterMiniPlayer(targetUrl: String? = null) {
         val playing = webView
-        val browseUrl = previousNonPlayerUrl(playing)
+        val browseUrl = targetUrl ?: previousNonPlayerUrl(playing)
         miniWebView = playing
         webView = createWebView()
         // Videos in the feed must not start by themselves and take the sound from the mini player.
@@ -319,6 +321,18 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         webView.loadUrl(browseUrl)
         MediaJs.fill(playing, true)
         layoutMiniPlayer()
+    }
+
+    /** The YouTube logo or another page link was tapped on a playing video (see media.js). */
+    private fun onLeaveVideo(view: WebView, url: String) {
+        if (view !== webView) return
+        val uri = Uri.parse(url)
+        if (!UrlPolicy.isYouTube(uri) || UrlPolicy.isPlayerPage(url)) return
+        if (canEnterMiniPlayer()) {
+            enterMiniPlayer(url)
+        } else {
+            webView.loadUrl(url)
+        }
     }
 
     private fun previousNonPlayerUrl(view: WebView): String {
@@ -621,6 +635,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     override fun onDestroy() {
         hub.removeListener(onMediaChanged)
+        hub.onLeaveVideo = null
         adBlocker.removeListener(onAdBlockChanged)
         fileCallback?.onReceiveValue(null)
         fileCallback = null

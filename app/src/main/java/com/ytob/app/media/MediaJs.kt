@@ -12,6 +12,8 @@ object MediaJs {
 
     fun setForeground(webView: WebView, foreground: Boolean) = call(webView, "setForeground($foreground)")
 
+    fun setMini(webView: WebView, on: Boolean) = call(webView, "setMini($on)")
+
     fun fill(webView: WebView, on: Boolean) = call(webView, "fill($on)")
 
     fun refresh(webView: WebView) = call(webView, "refresh()")
