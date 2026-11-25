@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ytob</string>
+    <string name="no_app_for_link">Нет приложения, чтобы открыть эту ссылку</string>
+    <string name="webview_crashed">WebView перезапущен</string>
+</resources>
