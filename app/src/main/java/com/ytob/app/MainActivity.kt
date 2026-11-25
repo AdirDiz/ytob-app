@@ -23,7 +23,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.ytob.app.adblock.AdBlockFeature
+import com.ytob.app.adblock.AdBlocker
 import com.ytob.app.feature.FeatureRegistry
+import com.ytob.app.inject.ScriptInjector
+import com.ytob.app.ui.AppMenu
+import com.ytob.app.ui.MenuButton
 import com.ytob.app.web.UrlPolicy
 import com.ytob.app.web.WebViewSetup
 import com.ytob.app.web.YtChromeClient
@@ -34,7 +39,18 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     private lateinit var root: FrameLayout
     private lateinit var webView: WebView
     private lateinit var fullscreenContainer: FrameLayout
-    private val features = FeatureRegistry.createDefault()
+    private lateinit var menuButton: MenuButton
+    private lateinit var adBlocker: AdBlocker
+    private lateinit var injector: ScriptInjector
+    private lateinit var adBlockFeature: AdBlockFeature
+    private lateinit var features: FeatureRegistry
+    private lateinit var appMenu: AppMenu
+
+    /** Rules or the on/off switch changed: register the new scripts and reload the page. */
+    private val onAdBlockChanged: () -> Unit = {
+        adBlockFeature.apply(webView)
+        webView.reload()
+    }
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -47,6 +63,18 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        adBlocker = (application as YtobApp).adBlocker
+        injector = ScriptInjector(this)
+        adBlockFeature = AdBlockFeature(adBlocker, injector)
+        features = FeatureRegistry.createDefault(adBlockFeature)
+        appMenu = AppMenu(
+            context = this,
+            adBlocker = adBlocker,
+            injectionFallback = !injector.isDocumentStartSupported,
+            onReload = { webView.reload() },
+        )
+        adBlocker.addListener(onAdBlockChanged)
+
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -58,7 +86,10 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         }
         setContentView(root)
         createWebView()
+        menuButton = MenuButton(this) { appMenu.show() }
+        root.addView(menuButton)
         root.addView(fullscreenContainer, matchParent())
+        menuButton.followParent(root)
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             if (customView == null) {
@@ -146,6 +177,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         fullscreenContainer.addView(view, matchParent())
         fullscreenContainer.visibility = View.VISIBLE
         webView.visibility = View.INVISIBLE
+        menuButton.visibility = View.GONE
 
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -161,6 +193,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         fullscreenContainer.removeView(view)
         fullscreenContainer.visibility = View.GONE
         webView.visibility = View.VISIBLE
+        menuButton.visibility = View.VISIBLE
         customView = null
         customViewCallback = null
 
@@ -226,6 +259,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     }
 
     override fun onDestroy() {
+        adBlocker.removeListener(onAdBlockChanged)
         fileCallback?.onReceiveValue(null)
         fileCallback = null
         root.removeView(webView)
