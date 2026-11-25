@@ -176,7 +176,12 @@
     }
   }
 
+  // On a Shorts page every Short can have its own <video>: the one that last started playing
+  // (or that shortsStep picked) is the current one.
+  var activeShort = null;
+
   function findVideo() {
+    if (activeShort && activeShort.isConnected && /^\/shorts\//.test(location.pathname)) return activeShort;
     return document.querySelector('#movie_player video') ||
       document.querySelector('video.html5-main-video') ||
       document.querySelector('video');
@@ -308,6 +313,7 @@
       if (!(e.target instanceof HTMLVideoElement)) return;
       if (type === 'pause') onPause(e.target);
       if (type === 'play') log('play');
+      if (type === 'playing' && /^\/shorts\//.test(location.pathname)) activeShort = e.target;
       schedule();
     }, true);
   });
@@ -400,24 +406,80 @@
 
   var stepAt = 0;
 
+  // The <video> whose middle is closest to the middle of the screen (the Short on screen).
+  function centredVideo() {
+    var list = document.querySelectorAll('video');
+    var mid = window.innerHeight / 2;
+    var best = null;
+    var bestDist = Infinity;
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i].getBoundingClientRect();
+      if (r.height < 50 || r.width < 50) continue;
+      var dist = Math.abs((r.top + r.bottom) / 2 - mid);
+      if (dist < bestDist) { bestDist = dist; best = list[i]; }
+    }
+    return best;
+  }
+
+  function settleOn(dir, why, tries) {
+    var v = centredVideo();
+    var list = document.querySelectorAll('video');
+    // Only the Short on screen may play: the previous one would keep its sound otherwise.
+    commandedPauseAt = Date.now();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] !== v && !list[i].paused) { try { list[i].pause(); } catch (e) { /* ignore */ } }
+    }
+    if (v) {
+      activeShort = v;
+      if (v.paused) {
+        try {
+          var p = v.play();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        } catch (e) { /* ignore */ }
+      }
+    }
+    var playing = !!(v && !v.paused);
+    if (!playing && tries > 0) {
+      setTimeout(function () { settleOn(dir, why, tries - 1); }, 500);
+      return;
+    }
+    log('shorts: now ' + location.pathname + (playing ? ', playing' : ', not playing') +
+      (v ? ' ' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) : ', no video'));
+    if (stepRefill) {
+      stepRefill = false;
+      setFill(true);
+    }
+    schedule();
+  }
+
+  var stepRefill = false;
+
   function shortsStep(dir, why) {
     var now = Date.now();
-    if (now - stepAt < 700) return;   // a double press, or "ended" together with the loop check
+    if (now - stepAt < 1500) return;   // a double press, or "ended" together with the loop check
     stepAt = now;
     var before = location.href;
+    // Fill mode pins the current player over the whole window; YouTube then still sees the old
+    // Short as the visible one and never starts the next. Unpin it while the list moves.
+    if (fillOn) {
+      stepRefill = true;
+      setFill(false);
+    }
     var video = findVideo();
     var scroller = scrollerOf(video);
     var top = scroller ? scroller.scrollTop : 0;
     log('shorts: ' + (dir > 0 ? 'next' : 'previous') + ' (' + why + '), list ' + describeEl(scroller));
     if (scroller) {
       var step = scroller === document.scrollingElement ? window.innerHeight : scroller.clientHeight;
-      try { scroller.scrollBy({ top: dir * step, behavior: 'smooth' }); } catch (e) { scroller.scrollTop = top + dir * step; }
+      // Instant, to a whole number of screens: a smooth scroll is cut short in PiP and leaves
+      // the list half way between two Shorts.
+      var target = Math.max(0, (Math.round(top / step) + dir) * step);
+      try { scroller.scrollTo({ top: target, behavior: 'instant' }); } catch (e) { scroller.scrollTop = target; }
     }
     setTimeout(function () {
       var moved = location.href !== before || (scroller && Math.abs(scroller.scrollTop - top) > 20);
       if (moved) {
-        log('shorts: moved to ' + location.pathname);
-        setTimeout(function () { var v = findVideo(); if (v && v.paused) doPlay(v); }, 600);
+        settleOn(dir, why, 4);
         return;
       }
       var key = dir > 0 ? 'ArrowDown' : 'ArrowUp';
@@ -428,9 +490,10 @@
         } catch (e) { /* ignore */ }
       });
       setTimeout(function () {
-        log('shorts: ' + (location.href !== before ? 'moved to ' + location.pathname + ' by key' : 'did not move'));
+        if (location.href === before) log('shorts: did not move');
+        settleOn(dir, why, location.href !== before ? 4 : 0);
       }, 800);
-    }, 900);
+    }, 700);
   }
 
   // A Short loops forever. While it is shown minimized (PiP, background) the next one starts
