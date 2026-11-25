@@ -355,11 +355,25 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         val landscape = width > height
         val miniWidth = (width * if (landscape) 0.34f else 0.55f).roundToInt()
         val miniHeight = miniWidth * 9 / 16
+        val marginEnd = dp(12)
+        val marginBottom = dp(if (landscape) 12 else 64)
         val params = FrameLayout.LayoutParams(miniWidth, miniHeight, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, dp(12), dp(if (landscape) 12 else 64))
+            setMargins(0, 0, marginEnd, marginBottom)
         }
-        mini.layoutParams = params
-        mini.outlineProvider = MiniPlayerOverlay.roundedOutline(dp(10).toFloat())
+
+        // The page keeps a normal phone-width viewport (full width, 16:9 high) and the view is
+        // scaled down. A tiny viewport made YouTube lay its player out wrongly (a dark block
+        // over half of the video).
+        val pageHeight = width * 9 / 16
+        val scale = miniWidth.toFloat() / width
+        mini.layoutParams = FrameLayout.LayoutParams(width, pageHeight, Gravity.TOP or Gravity.START)
+        mini.pivotX = 0f
+        mini.pivotY = 0f
+        mini.scaleX = scale
+        mini.scaleY = scale
+        mini.translationX = (width - miniWidth - marginEnd).toFloat()
+        mini.translationY = (height - miniHeight - marginBottom).toFloat()
+        mini.outlineProvider = MiniPlayerOverlay.roundedOutline(dp(10) / scale)
         mini.clipToOutline = true
         mini.elevation = dp(8).toFloat()
 
@@ -382,10 +396,18 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     /** Mini player fills the whole window (PiP), keeping its WebView attached. */
     private fun showMiniFull() {
         val mini = miniWebView ?: return
+        resetMiniTransform(mini)
         mini.layoutParams = matchParent()
         mini.clipToOutline = false
         miniOverlay?.visibility = View.GONE
         webView.visibility = View.INVISIBLE
+    }
+
+    private fun resetMiniTransform(view: View) {
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.translationX = 0f
+        view.translationY = 0f
     }
 
     private fun removeMiniOverlay() {
@@ -399,6 +421,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         val browse = webView
         miniWebView = null
         removeMiniOverlay()
+        resetMiniTransform(mini)
         mini.layoutParams = matchParent()
         mini.clipToOutline = false
         mini.elevation = 0f
