@@ -32,4 +32,22 @@
     <string name="source_save">Сохранить</string>
     <string name="source_reset">По умолчанию</string>
     <string name="source_invalid">Нужен адрес, начинающийся с https://</string>
+
+    <string name="menu_playback_section">Воспроизведение</string>
+    <string name="menu_background_switch">Фон: играть при свёрнутом приложении и заблокированном экране</string>
+    <string name="menu_pip_switch">PiP: окошко поверх других приложений по кнопке «Домой»</string>
+    <string name="menu_mini_switch">Мини-плеер: «Назад» с видео не останавливает его</string>
+    <string name="background_on">Фоновое воспроизведение включено</string>
+    <string name="background_off">Фоновое воспроизведение выключено</string>
+    <string name="pip_unsupported">Это устройство не поддерживает окно поверх приложений</string>
+
+    <string name="media_channel">Воспроизведение</string>
+    <string name="media_channel_description">Плеер в шторке и на экране блокировки</string>
+    <string name="media_play">Играть</string>
+    <string name="media_pause">Пауза</string>
+    <string name="media_rewind">Назад на 10 секунд</string>
+    <string name="media_forward">Вперёд на 10 секунд</string>
+    <string name="media_next">Следующее видео</string>
+    <string name="media_close">Закрыть</string>
+    <string name="mini_expand">Развернуть видео</string>
 </resources>

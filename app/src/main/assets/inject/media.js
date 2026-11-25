@@ -1,0 +1,409 @@
+// Ytob media module: background playback, media controls and the "video fills the window"
+// mode used by picture-in-picture and the in-app mini player.
+//
+// 1. Page visibility. YouTube pauses the video when the page reports it is hidden. While
+//    background playback is on, document.hidden / visibilityState always say "visible" and
+//    visibilitychange events never reach the page.
+// 2. Bridge. The current video's state (playing, position, title, artwork...) is sent to the
+//    app, which shows it in the notification, on the lock screen and in PiP. The app sends
+//    commands back through window.__ytobMedia.command(name, arg).
+// 3. Fill mode. Shows only the video, filling the whole (small) window.
+//
+// The injector provides MEDIA_CONFIG ({ background: bool }) and STEALTH (prelude helpers).
+
+(function () {
+  var CFG = (typeof MEDIA_CONFIG === 'object' && MEDIA_CONFIG) || {};
+  var spoof = !!CFG.background;
+  var inBackground = false;
+
+  // ---------------------------------------------------------------- 1. Page visibility
+
+  var docProto = Document.prototype;
+
+  function patchGetter(name, fakeValue) {
+    var desc = Object.getOwnPropertyDescriptor(docProto, name);
+    if (!desc || typeof desc.get !== 'function') return;
+    var original = desc.get;
+    var getter = function () {
+      return spoof ? fakeValue : original.call(this);
+    };
+    STEALTH.disguise(getter, original);
+    try {
+      Object.defineProperty(docProto, name, {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get: getter
+      });
+    } catch (e) { /* keep the native getter */ }
+  }
+
+  patchGetter('hidden', false);
+  patchGetter('webkitHidden', false);
+  patchGetter('visibilityState', 'visible');
+  patchGetter('webkitVisibilityState', 'visible');
+
+  var nativeHasFocus = docProto.hasFocus;
+  if (typeof nativeHasFocus === 'function') {
+    var hasFocus = function hasFocus() {
+      if (spoof && inBackground) return true;
+      return nativeHasFocus.call(this);
+    };
+    STEALTH.disguise(hasFocus, nativeHasFocus);
+    docProto.hasFocus = hasFocus;
+  }
+
+  // Registered first (document start) and in the capture phase on window, so these run
+  // before any listener of the page and can stop the event for all of them.
+  function stopVisibilityEvent(e) {
+    if (spoof) e.stopImmediatePropagation();
+  }
+  window.addEventListener('visibilitychange', stopVisibilityEvent, true);
+  window.addEventListener('webkitvisibilitychange', stopVisibilityEvent, true);
+  window.addEventListener('blur', function (e) {
+    if (spoof && inBackground && e.target === window) e.stopImmediatePropagation();
+  }, true);
+
+  // Everything below works on the top page only (not in iframes).
+  if (window.top !== window) return;
+
+  // ---------------------------------------------------------------- 2. Bridge
+
+  var pageMeta = null;      // what YouTube itself puts into navigator.mediaSession.metadata
+  var handlers = {};        // navigator.mediaSession action handlers set by YouTube
+
+  var mediaSession = navigator.mediaSession;
+  if (mediaSession) {
+    var msProto = Object.getPrototypeOf(mediaSession);
+    var metaDesc = Object.getOwnPropertyDescriptor(msProto, 'metadata');
+    if (metaDesc && typeof metaDesc.set === 'function') {
+      var nativeSetMeta = metaDesc.set;
+      var setMeta = function (value) {
+        pageMeta = value || null;
+        schedule();
+        return nativeSetMeta.call(this, value);
+      };
+      STEALTH.disguise(setMeta, nativeSetMeta);
+      try {
+        Object.defineProperty(msProto, 'metadata', {
+          configurable: true,
+          enumerable: metaDesc.enumerable,
+          get: metaDesc.get,
+          set: setMeta
+        });
+      } catch (e) { /* keep native */ }
+    }
+    var nativeSetAction = msProto.setActionHandler;
+    if (typeof nativeSetAction === 'function') {
+      var setActionHandler = function setActionHandler(action, handler) {
+        handlers[action] = typeof handler === 'function' ? handler : null;
+        schedule();
+        return nativeSetAction.apply(this, arguments);
+      };
+      STEALTH.disguise(setActionHandler, nativeSetAction);
+      msProto.setActionHandler = setActionHandler;
+    }
+  }
+
+  function findVideo() {
+    return document.querySelector('#movie_player video') ||
+      document.querySelector('video.html5-main-video') ||
+      document.querySelector('video');
+  }
+
+  function playerApi() {
+    var p = document.getElementById('movie_player');
+    return p && typeof p.playVideo === 'function' ? p : null;
+  }
+
+  function pageKind() {
+    var path = location.pathname;
+    if (/^\/(watch|live\/)/.test(path)) return 'watch';
+    if (/^\/shorts\//.test(path)) return 'shorts';
+    return '';
+  }
+
+  function videoId() {
+    var m = /[?&]v=([\w-]{6,})/.exec(location.search);
+    if (m) return m[1];
+    m = /^\/(?:shorts|live)\/([\w-]{6,})/.exec(location.pathname);
+    return m ? m[1] : '';
+  }
+
+  function isAdShowing() {
+    var p = document.querySelector('.html5-video-player');
+    return !!(p && p.classList.contains('ad-showing'));
+  }
+
+  function textOf(selector) {
+    var el = document.querySelector(selector);
+    return el ? (el.textContent || '').trim() : '';
+  }
+
+  function metadata() {
+    var title = '';
+    var artist = '';
+    var artwork = '';
+    if (pageMeta) {
+      title = pageMeta.title || '';
+      artist = pageMeta.artist || '';
+      var art = pageMeta.artwork || [];
+      var best = 0;
+      for (var i = 0; i < art.length; i++) {
+        var size = parseInt(String(art[i].sizes || '0').split('x')[0], 10) || 1;
+        if (art[i].src && size >= best) { best = size; artwork = art[i].src; }
+      }
+    }
+    if (!title) {
+      title = textOf('.slim-video-information-title') ||
+        textOf('h2.slim-video-metadata-title') ||
+        document.title.replace(/\s*-\s*YouTube\s*$/, '');
+    }
+    if (!artist) {
+      artist = textOf('.slim-owner-channel-name') ||
+        textOf('ytm-slim-owner-renderer .yt-core-attributed-string') ||
+        textOf('.slim-owner-icon-and-title h3');
+    }
+    var id = videoId();
+    if (!artwork && id) artwork = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+    return { title: title, artist: artist, artwork: artwork };
+  }
+
+  function snapshot() {
+    var v = findVideo();
+    var kind = pageKind();
+    var meta = metadata();
+    var has = !!(v && kind && (v.currentSrc || v.src));
+    var duration = v && isFinite(v.duration) ? Math.round(v.duration * 1000) : 0;
+    return {
+      type: 'state',
+      has: has,
+      kind: kind,
+      playing: !!(has && !v.paused && !v.ended),
+      position: has ? Math.round((v.currentTime || 0) * 1000) : 0,
+      duration: has ? duration : 0,
+      rate: has ? (v.playbackRate || 1) : 1,
+      width: has ? (v.videoWidth || 0) : 0,
+      height: has ? (v.videoHeight || 0) : 0,
+      title: meta.title,
+      artist: meta.artist,
+      artwork: meta.artwork,
+      ad: isAdShowing(),
+      next: !!handlers.nexttrack,
+      prev: !!handlers.previoustrack,
+      url: location.href
+    };
+  }
+
+  function post(obj) {
+    var text = JSON.stringify(obj);
+    try {
+      if (typeof ytobMedia !== 'undefined' && ytobMedia && typeof ytobMedia.postMessage === 'function') {
+        ytobMedia.postMessage(text);
+        return;
+      }
+    } catch (e) { /* fall through */ }
+    try {
+      if (window.YtobMediaJs && typeof window.YtobMediaJs.post === 'function') window.YtobMediaJs.post(text);
+    } catch (e) { /* no bridge */ }
+  }
+
+  var lastSent = '';
+  var timer = 0;
+
+  function send(force) {
+    var state = snapshot();
+    // Position alone changes all the time; it only matters together with an event.
+    var key = JSON.stringify([state.has, state.playing, state.duration, state.rate, state.width,
+      state.height, state.title, state.artist, state.artwork, state.ad, state.next, state.prev, state.url]);
+    if (!force && key === lastSent) return;
+    lastSent = key;
+    post(state);
+    if (fillOn) applyFill();
+  }
+
+  function schedule() {
+    if (timer) return;
+    timer = setTimeout(function () {
+      timer = 0;
+      send(true);
+    }, 120);
+  }
+
+  // Media events do not bubble, but they pass the document in the capture phase.
+  ['play', 'playing', 'pause', 'ended', 'seeked', 'ratechange', 'durationchange',
+    'loadedmetadata', 'emptied', 'resize'].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      if (!(e.target instanceof HTMLVideoElement)) return;
+      if (type === 'pause') onPause(e.target);
+      schedule();
+    }, true);
+  });
+
+  // Title, page and artwork changes without a media event (YouTube is a single-page app).
+  setInterval(function () { send(false); }, 1500);
+
+  // While the app is in the background, a pause that did not come from the user (the app's
+  // controls) is YouTube stopping the video because it thinks the page is hidden: resume it.
+  var commandedPauseAt = 0;
+  var resumeTimes = [];
+
+  function onPause(video) {
+    if (!spoof || !inBackground || video.ended) return;
+    if (Date.now() - commandedPauseAt < 2000) return;
+    var now = Date.now();
+    resumeTimes = resumeTimes.filter(function (t) { return now - t < 60000; });
+    if (resumeTimes.length >= 5) return;
+    resumeTimes.push(now);
+    setTimeout(function () {
+      if (video.paused && !video.ended && Date.now() - commandedPauseAt >= 2000) doPlay(video);
+    }, 250);
+  }
+
+  function doPlay(video) {
+    var api = playerApi();
+    if (api) {
+      try { api.playVideo(); return; } catch (e) { /* fall back */ }
+    }
+    if (!video) return;
+    try {
+      var p = video.play();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } catch (e) { /* ignore */ }
+  }
+
+  function doPause(video) {
+    commandedPauseAt = Date.now();
+    var api = playerApi();
+    if (api && typeof api.pauseVideo === 'function') {
+      try { api.pauseVideo(); return; } catch (e) { /* fall back */ }
+    }
+    if (video) video.pause();
+  }
+
+  function seekTo(video, ms) {
+    if (!video) return;
+    var seconds = Math.max(0, ms / 1000);
+    if (isFinite(video.duration) && video.duration > 0) seconds = Math.min(seconds, video.duration - 0.25);
+    var api = playerApi();
+    if (api && typeof api.seekTo === 'function') {
+      try { api.seekTo(seconds, true); return; } catch (e) { /* fall back */ }
+    }
+    try { video.currentTime = seconds; } catch (e) { /* not seekable */ }
+  }
+
+  function command(name, arg) {
+    var v = findVideo();
+    switch (name) {
+      case 'play': doPlay(v); break;
+      case 'pause': doPause(v); break;
+      case 'toggle':
+        if (v && !v.paused && !v.ended) doPause(v); else doPlay(v);
+        break;
+      case 'seekTo': seekTo(v, arg || 0); break;
+      case 'seekBy': if (v) seekTo(v, (v.currentTime || 0) * 1000 + (arg || 0)); break;
+      case 'next':
+        if (handlers.nexttrack) { try { handlers.nexttrack({ action: 'nexttrack' }); } catch (e) { /* ignore */ } }
+        break;
+      case 'prev':
+        if (handlers.previoustrack) { try { handlers.previoustrack({ action: 'previoustrack' }); } catch (e) { /* ignore */ } }
+        break;
+    }
+    schedule();
+  }
+
+  // ---------------------------------------------------------------- 3. Fill mode
+
+  var FILL_CLASS = 'ytob-fill';
+  var VIDEO_CLASS = 'ytob-fill-video';
+  var NEUTRAL = { transform: 'none', filter: 'none', contain: 'none', perspective: 'none',
+    'will-change': 'auto', 'backdrop-filter': 'none' };
+  var fillOn = false;
+  var fillStyle = null;
+  var touched = [];   // [{ el, saved: { prop: [value, priority] } }]
+  var fillVideo = null;
+
+  function fillCss() {
+    return [
+      'html.' + FILL_CLASS + ', html.' + FILL_CLASS + ' body {',
+      '  overflow: hidden !important; background: #000 !important; }',
+      'html.' + FILL_CLASS + ' body * { visibility: hidden !important; }',
+      'html.' + FILL_CLASS + ' video.' + VIDEO_CLASS + ' {',
+      '  visibility: visible !important; position: fixed !important;',
+      '  left: 0 !important; top: 0 !important; right: auto !important; bottom: auto !important;',
+      '  width: 100vw !important; height: 100vh !important;',
+      '  max-width: none !important; max-height: none !important; margin: 0 !important;',
+      '  object-fit: contain !important; transform: none !important;',
+      '  z-index: 2147483647 !important; background: #000 !important; }'
+    ].join('\n');
+  }
+
+  function restoreAncestors() {
+    for (var i = 0; i < touched.length; i++) {
+      var item = touched[i];
+      for (var prop in item.saved) {
+        if (!Object.prototype.hasOwnProperty.call(item.saved, prop)) continue;
+        var s = item.saved[prop];
+        if (s[0]) item.el.style.setProperty(prop, s[0], s[1]);
+        else item.el.style.removeProperty(prop);
+      }
+    }
+    touched = [];
+    if (fillVideo) fillVideo.classList.remove(VIDEO_CLASS);
+    fillVideo = null;
+  }
+
+  // position: fixed is relative to the nearest ancestor with a transform/filter/contain,
+  // not to the window. Those are switched off on the video's ancestors while filling.
+  function applyFill() {
+    var v = findVideo();
+    if (!v) return;
+    if (v === fillVideo) return;
+    restoreAncestors();
+    fillVideo = v;
+    v.classList.add(VIDEO_CLASS);
+    for (var el = v.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+      var saved = {};
+      for (var prop in NEUTRAL) {
+        if (!Object.prototype.hasOwnProperty.call(NEUTRAL, prop)) continue;
+        saved[prop] = [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)];
+        el.style.setProperty(prop, NEUTRAL[prop], 'important');
+      }
+      touched.push({ el: el, saved: saved });
+    }
+  }
+
+  function setFill(on) {
+    on = !!on;
+    var root = document.documentElement;
+    if (on) {
+      if (!fillStyle) {
+        fillStyle = document.createElement('style');
+        fillStyle.textContent = fillCss();
+      }
+      if (!fillStyle.isConnected) (document.head || root).appendChild(fillStyle);
+      root.classList.add(FILL_CLASS);
+      fillOn = true;
+      applyFill();
+    } else {
+      fillOn = false;
+      root.classList.remove(FILL_CLASS);
+      restoreAncestors();
+      if (fillStyle && fillStyle.parentNode) fillStyle.parentNode.removeChild(fillStyle);
+    }
+  }
+
+  // ---------------------------------------------------------------- API for the app
+
+  var api = {
+    command: command,
+    setBackground: function (on) { spoof = !!on; },
+    setForeground: function (foreground) { inBackground = !foreground; },
+    fill: setFill,
+    refresh: function () { send(true); }
+  };
+  try {
+    Object.defineProperty(window, '__ytobMedia', { value: api, configurable: false, enumerable: false });
+  } catch (e) { /* already defined */ }
+
+  document.addEventListener('DOMContentLoaded', function () { send(true); });
+})();

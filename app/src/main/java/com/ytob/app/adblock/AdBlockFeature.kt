@@ -4,7 +4,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import com.ytob.app.feature.WebFeature
-import com.ytob.app.inject.ScriptInjector
 
 /**
  * Connects the ad blocker to a WebView: page scripts at document start (data pruning,
@@ -12,24 +11,13 @@ import com.ytob.app.inject.ScriptInjector
  */
 class AdBlockFeature(
     private val adBlocker: AdBlocker,
-    private val injector: ScriptInjector,
 ) : WebFeature {
 
     override val id: String = "adblock"
 
-    override fun onWebViewCreated(webView: WebView) {
-        apply(webView)
-    }
+    override fun scriptModules(): List<String> = if (adBlocker.enabled) MODULES else emptyList()
 
-    /** Re-registers the scripts with the current rules and switch. Reload the page afterwards. */
-    fun apply(webView: WebView) {
-        val modules = if (adBlocker.enabled) MODULES else emptyList()
-        injector.install(webView, modules, adBlocker.rules.json)
-    }
-
-    override fun onPageStarted(webView: WebView, url: String) {
-        injector.onPageStarted(webView, url)
-    }
+    override fun scriptGlobals(): Map<String, String> = mapOf("RULES" to adBlocker.rules.json)
 
     override fun interceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? =
         adBlocker.intercept(request)

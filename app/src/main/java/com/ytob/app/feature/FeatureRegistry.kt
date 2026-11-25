@@ -3,18 +3,36 @@ package com.ytob.app.feature
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import com.ytob.app.adblock.AdBlockFeature
+import com.ytob.app.inject.ScriptInjector
 
 /**
- * Holds the active [WebFeature]s. Each stage adds its features in [createDefault].
+ * Holds the active [WebFeature]s and installs their page scripts through one
+ * [ScriptInjector], so every feature's modules share a single document-start script.
  */
-class FeatureRegistry(val features: List<WebFeature>) {
+class FeatureRegistry(
+    val features: List<WebFeature>,
+    private val injector: ScriptInjector,
+) {
 
     inline fun <reified T : WebFeature> find(): T? = features.filterIsInstance<T>().firstOrNull()
 
-    fun onWebViewCreated(webView: WebView) = features.forEach { it.onWebViewCreated(webView) }
+    fun onWebViewCreated(webView: WebView) {
+        features.forEach { it.onWebViewCreated(webView) }
+        installScripts(webView)
+    }
 
-    fun onPageStarted(webView: WebView, url: String) = features.forEach { it.onPageStarted(webView, url) }
+    /** Registers the current scripts of all features. Takes effect on the next page load. */
+    fun installScripts(webView: WebView) {
+        val modules = features.flatMap { it.scriptModules() }
+        val globals = LinkedHashMap<String, String>()
+        features.forEach { globals.putAll(it.scriptGlobals()) }
+        injector.install(webView, modules, globals)
+    }
+
+    fun onPageStarted(webView: WebView, url: String) {
+        injector.onPageStarted(webView, url)
+        features.forEach { it.onPageStarted(webView, url) }
+    }
 
     fun onPageFinished(webView: WebView, url: String) = features.forEach { it.onPageFinished(webView, url) }
 
@@ -23,9 +41,5 @@ class FeatureRegistry(val features: List<WebFeature>) {
             feature.interceptRequest(webView, request)?.let { return it }
         }
         return null
-    }
-
-    companion object {
-        fun createDefault(adBlock: AdBlockFeature): FeatureRegistry = FeatureRegistry(listOf(adBlock))
     }
 }
