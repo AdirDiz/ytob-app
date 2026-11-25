@@ -1,20 +1,40 @@
 // Ytob extras, part 4: Return YouTube Dislike.
-// The dislike count of the open video comes from the app (returnyoutubedislikeapi.com) and is
-// written into YouTube's own dislike button, styled like the like count beside it. All
-// selectors are in selectors.js. The count follows the user's own tap on "dislike".
-// Watch pages only (Shorts keep several videos in the page at once).
+// Like and dislike counts of the open video come from the app (returnyoutubedislikeapi.com)
+// and are written into YouTube's own buttons. The dislike count is always added; the like
+// count only when YouTube itself shows none. Both follow the user's own taps. All selectors
+// are in selectors.js. Watch pages only (Shorts keep several videos in the page at once).
 
 (function () {
   var X = YTOB_EXTRAS;
   if (!X.isTop) return;
 
-  var MARK = 'data-ytob-dislikes';
-  var votes = null;           // { id, dislikes }
+  var MARK = 'data-ytob-count';          // our count element
+  var BUTTON_MARK = 'data-ytob-count-btn';
+  var votes = null;           // { id, likes, dislikes }
   var requestedFor = '';
-  var pressedAtLoad = null;   // was "dislike" already pressed when the count arrived
+  var pressedAtLoad = {};     // kind -> was it pressed when the counts arrived
   var misses = 0;
   var loggedFor = '';
   var touched = [];           // [{ button, removed: [classes], added: [classes] }]
+
+  // Compact numbers that fit the narrow buttons of the mobile page.
+  var CSS = [
+    '[' + BUTTON_MARK + '] { width: auto !important; min-width: 0 !important; max-width: none !important;',
+    '  padding-left: 10px !important; padding-right: 10px !important; overflow: visible !important; }',
+    '[' + MARK + '] { font-size: 12px !important; line-height: 16px !important; white-space: nowrap !important;',
+    '  margin-left: 4px !important; margin-right: 0 !important; overflow: visible !important;',
+    '  max-width: none !important; text-overflow: clip !important; flex: none !important; }'
+  ].join('\n');
+  var style = null;
+
+  function ensureStyle() {
+    if (!style) {
+      style = document.createElement('style');
+      style.setAttribute('data-ytob', 'counts');
+      style.textContent = CSS;
+    }
+    if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
+  }
 
   function S() { return YT_SELECTORS.dislike; }
 
@@ -32,7 +52,7 @@
   X.onVideo(function () {
     votes = null;
     requestedFor = '';
-    pressedAtLoad = null;
+    pressedAtLoad = {};
     misses = 0;
     clear();
     request();
@@ -50,7 +70,7 @@
       requestedFor = '';
       return;
     }
-    votes = { id: msg.id, dislikes: msg.dislikes };
+    votes = { id: msg.id, likes: typeof msg.likes === 'number' ? msg.likes : -1, dislikes: msg.dislikes };
     apply();
   });
 
@@ -78,6 +98,18 @@
     return !!(holder && holder.getAttribute('aria-pressed') === 'true');
   }
 
+  // YouTube's own count in the like button (not ours), if it shows one.
+  function hasOwnCount(button) {
+    var nodes = [];
+    try { nodes = button.querySelectorAll(S().text.join(',')); } catch (e) { /* bad selector */ }
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.hasAttribute(MARK) || n.closest('[' + MARK + ']')) continue;
+      if (/\d/.test(n.textContent || '') && n.getClientRects().length) return true;
+    }
+    return false;
+  }
+
   function clear() {
     var nodes = document.querySelectorAll('[' + MARK + ']');
     for (var i = 0; i < nodes.length; i++) {
@@ -86,36 +118,33 @@
     touched.forEach(function (t) {
       t.added.forEach(function (c) { t.button.classList.remove(c); });
       t.removed.forEach(function (c) { t.button.classList.add(c); });
+      t.button.removeAttribute(BUTTON_MARK);
     });
     touched = [];
   }
 
-  function apply() {
-    if (!X.config().dislikes || !onWatchPage() || !votes || votes.id !== X.videoId()) return;
-    var b = findButtons();
-    var button = b.dislike;
-    if (!button) {
-      if (loggedFor !== votes.id && ++misses >= 10) {
-        loggedFor = votes.id;
-        X.log('dislikes: dislike button not found (see selectors.js)');
-      }
-      return;
-    }
+  function record(button) {
+    for (var i = 0; i < touched.length; i++) if (touched[i].button === button) return touched[i];
+    var r = { button: button, removed: [], added: [] };
+    touched.push(r);
+    return r;
+  }
 
+  function putCount(button, kind, base) {
     var pressed = isPressed(button);
-    if (pressedAtLoad === null) pressedAtLoad = pressed;
-    var count = Math.max(0, votes.dislikes + (pressed ? 1 : 0) - (pressedAtLoad ? 1 : 0));
+    if (!(kind in pressedAtLoad)) pressedAtLoad[kind] = pressed;
+    var count = Math.max(0, base + (pressed ? 1 : 0) - (pressedAtLoad[kind] ? 1 : 0));
     var text = format(count);
+    var s = S();
 
-    var el = button.querySelector('[' + MARK + ']');
+    var el = button.querySelector('[' + MARK + '="' + kind + '"]');
     if (!el) {
-      // Some other button kept an old count after YouTube re-used the elements.
-      clear();
+      // A count left in another button after YouTube re-used its elements.
+      var stray = document.querySelectorAll('[' + MARK + '="' + kind + '"]');
+      for (var i = 0; i < stray.length; i++) stray[i].parentNode.removeChild(stray[i]);
       el = document.createElement('div');
-      el.setAttribute(MARK, '');
-      var s = S();
-      var likeText = b.like && X.query(s.text, b.like);
-      el.className = (likeText && likeText.className) || s.textClass;
+      el.setAttribute(MARK, kind);
+      el.className = s.textClass;
       var icon = button.querySelector('.yt-spec-button-shape-next__icon, c3-icon, yt-icon');
       while (icon && icon.parentNode && icon.parentNode !== button && button.contains(icon.parentNode)) {
         icon = icon.parentNode;
@@ -125,31 +154,44 @@
     }
     if (el.textContent !== text) el.textContent = text;
 
-    // An icon-only button gets the "icon with text" look of the like button.
-    var s2 = S();
-    var record = null;
-    for (var i = 0; i < touched.length; i++) if (touched[i].button === button) record = touched[i];
-    if (!record) {
-      record = { button: button, removed: [], added: [] };
-      touched.push(record);
+    // An icon-only button gets the "icon with text" look.
+    var r = record(button);
+    button.setAttribute(BUTTON_MARK, '');
+    if (s.iconOnlyClass && button.classList.contains(s.iconOnlyClass)) {
+      button.classList.remove(s.iconOnlyClass);
+      if (r.removed.indexOf(s.iconOnlyClass) < 0) r.removed.push(s.iconOnlyClass);
     }
-    if (s2.iconOnlyClass && button.classList.contains(s2.iconOnlyClass)) {
-      button.classList.remove(s2.iconOnlyClass);
-      if (record.removed.indexOf(s2.iconOnlyClass) < 0) record.removed.push(s2.iconOnlyClass);
+    if (s.iconLeadingClass && !button.classList.contains(s.iconLeadingClass)) {
+      button.classList.add(s.iconLeadingClass);
+      if (r.added.indexOf(s.iconLeadingClass) < 0) r.added.push(s.iconLeadingClass);
     }
-    if (s2.iconLeadingClass && !button.classList.contains(s2.iconLeadingClass)) {
-      button.classList.add(s2.iconLeadingClass);
-      if (record.added.indexOf(s2.iconLeadingClass) < 0) record.added.push(s2.iconLeadingClass);
-    }
+    return text;
+  }
 
+  function apply() {
+    if (!X.config().dislikes || !onWatchPage() || !votes || votes.id !== X.videoId()) return;
+    var b = findButtons();
+    if (!b.dislike) {
+      if (loggedFor !== votes.id && ++misses >= 10) {
+        loggedFor = votes.id;
+        X.log('dislikes: dislike button not found (see selectors.js)');
+      }
+      return;
+    }
+    ensureStyle();
+    var shown = 'dislikes ' + putCount(b.dislike, 'dislike', votes.dislikes);
+    if (b.like && votes.likes >= 0) {
+      var ours = b.like.querySelector('[' + MARK + '="like"]');
+      if (ours || !hasOwnCount(b.like)) shown += ', likes ' + putCount(b.like, 'like', votes.likes);
+    }
     if (loggedFor !== votes.id) {
       loggedFor = votes.id;
       misses = 0;
-      X.log('dislikes: shown ' + text);
+      X.log('dislikes: shown ' + shown);
     }
   }
 
-  // YouTube redraws the buttons (after a tap, a new video, a rotation): keep the count there.
+  // YouTube redraws the buttons (after a tap, a new video, a rotation): keep the counts there.
   setInterval(function () {
     if (votes) apply();
   }, 1000);

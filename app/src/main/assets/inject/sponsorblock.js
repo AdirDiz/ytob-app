@@ -243,10 +243,49 @@
     marksKey = '';
   }
 
+  function visibleWidth(el) {
+    var r = el.getBoundingClientRect();
+    return r.height > 0 ? r.width : 0;
+  }
+
+  // The listed selectors first; if YouTube renamed its classes, the widest thin element
+  // whose class mentions a progress bar inside the player.
   function findBar() {
     var player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
     var list = YT_SELECTORS.seekbar.bar;
-    return (player && X.query(list, player)) || X.query(list, document);
+    for (var i = 0; i < list.length; i++) {
+      var nodes = [];
+      try { nodes = (player || document).querySelectorAll(list[i]); } catch (e) { continue; }
+      for (var j = 0; j < nodes.length; j++) {
+        if (visibleWidth(nodes[j]) > 0) return nodes[j];
+      }
+    }
+    var root = player || document;
+    var playerWidth = player ? player.getBoundingClientRect().width : window.innerWidth;
+    var best = null;
+    var bestWidth = 0;
+    var candidates = root.querySelectorAll('[class*="rogress"]');
+    for (var k = 0; k < candidates.length; k++) {
+      var el = candidates[k];
+      if (el.closest('.' + MARKS_CLASS)) continue;
+      var r = el.getBoundingClientRect();
+      if (r.height <= 0 || r.height > 24 || r.width < playerWidth * 0.5) continue;
+      if (r.width > bestWidth + 1) { best = el; bestWidth = r.width; }
+    }
+    return best;
+  }
+
+  // For the log: what progress-like elements the player has, to fix selectors.js.
+  function describeCandidates() {
+    var root = document.getElementById('movie_player') || document;
+    var found = root.querySelectorAll('[class*="rogress"]');
+    var out = [];
+    for (var i = 0; i < found.length && out.length < 6; i++) {
+      var r = found[i].getBoundingClientRect();
+      out.push(found[i].tagName.toLowerCase() + '.' + String(found[i].className).trim().split(/\s+/).slice(0, 2).join('.') +
+        ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    }
+    return out.length ? out.join('; ') : 'none';
   }
 
   function renderMarks() {
@@ -264,7 +303,7 @@
       // The controls may appear a little later than the segments; say so only if it lasts.
       if (barLogged !== segmentsFor && ++barMisses >= 10) {
         barLogged = segmentsFor;
-        X.log('sponsorblock: seek bar not found, no marks (see selectors.js)');
+        X.log('sponsorblock: seek bar not found, no marks (see selectors.js). Progress elements: ' + describeCandidates());
       }
       return;
     }
@@ -276,8 +315,10 @@
     var box = document.createElement('div');
     box.className = MARKS_CLASS;
     box.setAttribute('data-ytob', 'sponsorblock-marks');
-    box.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;' +
-      'pointer-events:none;z-index:30;overflow:hidden';
+    // A thin line in the middle of the bar, whatever height its touch area has.
+    var h = Math.max(2, Math.min(bar.getBoundingClientRect().height, 4));
+    box.style.cssText = 'position:absolute;left:0;top:50%;width:100%;height:' + h + 'px;' +
+      'margin-top:' + (-h / 2) + 'px;pointer-events:none;z-index:30;overflow:hidden';
     shown.forEach(function (s) {
       var start = Math.max(0, Math.min(s.start, duration));
       var end = Math.max(start, Math.min(s.end, duration));
@@ -294,7 +335,8 @@
     if (barLogged !== segmentsFor) {
       barLogged = segmentsFor;
       barMisses = 0;
-      X.log('sponsorblock: ' + shown.length + ' mark(s) on the seek bar');
+      X.log('sponsorblock: ' + shown.length + ' mark(s) on the seek bar ' + bar.tagName.toLowerCase() + '.' +
+        String(bar.className).trim().split(/\s+/).slice(0, 2).join('.'));
     }
   }
 
