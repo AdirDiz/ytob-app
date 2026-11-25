@@ -101,7 +101,8 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   Switches apply to the open page at once (`window.__ytobStyle.setConfig`).
 - Every list of `layout.js` can be replaced or extended without an app update with a `"layout"` object in
   `rules.json` (`{"layout": {"shortsExtra": ["…"], "compactExtra": ["css rule"]}}`) and a higher `version`.
-  Sizes are CSS variables (`--ytob-item-font`, `--ytob-sheet-max-width`, …) that `user.css` can override.
+  The bottom navigation bar (Главная, Shorts, Подписки…) is made 48px high with 10px labels and 22px icons.
+  Sizes are CSS variables (`--ytob-item-font`, `--ytob-sheet-max-width`, `--ytob-nav-height`, …) that `user.css` can override.
 - Besides the class names, a sheet is also found by position: after a tap, the element at the bottom
   centre of the screen and its parents are checked (fixed/absolute, full width, at the bottom). All text in a
   marked sheet gets the menu size, and its innermost buttons/links the row height.
