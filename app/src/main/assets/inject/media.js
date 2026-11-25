@@ -454,46 +454,128 @@
 
   var stepRefill = false;
 
+  // The carousel items: the scroller's children, or the children of its only child.
+  function carouselItems(scroller) {
+    if (!scroller) return [];
+    var box = scroller;
+    for (var depth = 0; depth < 3 && box.children.length === 1; depth++) box = box.children[0];
+    var out = [];
+    for (var i = 0; i < box.children.length; i++) {
+      var r = box.children[i].getBoundingClientRect();
+      if (r.height > 50) out.push(box.children[i]);
+    }
+    return out;
+  }
+
+  function currentItem(items, scroller) {
+    var v = findVideo();
+    for (var i = 0; i < items.length; i++) {
+      if (v && items[i].contains(v)) return i;
+    }
+    var top = scroller.getBoundingClientRect().top;
+    var best = -1;
+    var dist = Infinity;
+    for (var j = 0; j < items.length; j++) {
+      var d = Math.abs(items[j].getBoundingClientRect().top - top);
+      if (d < dist) { dist = d; best = j; }
+    }
+    return best;
+  }
+
+  // YouTube's own "next / previous video" button, if the page has one.
+  function navButton(dir) {
+    var re = dir > 0 ? /next video|следующ|navigation-button-down/i : /previous video|предыдущ|navigation-button-up/i;
+    var list = document.querySelectorAll('#navigation-button-down button, #navigation-button-up button, ' +
+      'button[aria-label], [class*="avigation"] button');
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i];
+      var text = (b.getAttribute('aria-label') || '') + ' ' + (b.closest('[id]') ? b.closest('[id]').id : '');
+      if (re.test(text) && !/comment|коммент|like|нрав/i.test(text)) return b;
+    }
+    return null;
+  }
+
+  function shortId() {
+    var m = /^\/shorts\/([\w-]{6,})/.exec(location.pathname);
+    return m ? m[1] : '';
+  }
+
+  // Ways to move, tried in order until the Short id in the address changes.
   function shortsStep(dir, why) {
     var now = Date.now();
-    if (now - stepAt < 1500) return;   // a double press, or "ended" together with the loop check
+    if (now - stepAt < 2500) return;   // a double press, or "ended" together with the loop check
     stepAt = now;
-    var before = location.href;
+    var startId = shortId();
     // Fill mode pins the current player over the whole window; YouTube then still sees the old
     // Short as the visible one and never starts the next. Unpin it while the list moves.
     if (fillOn) {
       stepRefill = true;
       setFill(false);
     }
-    var video = findVideo();
-    var scroller = scrollerOf(video);
-    var top = scroller ? scroller.scrollTop : 0;
-    log('shorts: ' + (dir > 0 ? 'next' : 'previous') + ' (' + why + '), list ' + describeEl(scroller));
-    if (scroller) {
-      var step = scroller === document.scrollingElement ? window.innerHeight : scroller.clientHeight;
-      // Instant, to a whole number of screens: a smooth scroll is cut short in PiP and leaves
-      // the list half way between two Shorts.
-      var target = Math.max(0, (Math.round(top / step) + dir) * step);
-      try { scroller.scrollTo({ top: target, behavior: 'instant' }); } catch (e) { scroller.scrollTop = target; }
-    }
-    setTimeout(function () {
-      var moved = location.href !== before || (scroller && Math.abs(scroller.scrollTop - top) > 20);
-      if (moved) {
-        settleOn(dir, why, 4);
+    var scroller = scrollerOf(findVideo());
+    var items = carouselItems(scroller);
+    var index = scroller ? currentItem(items, scroller) : -1;
+    log('shorts: ' + (dir > 0 ? 'next' : 'previous') + ' (' + why + '), list ' + describeEl(scroller) +
+      ' ' + (scroller ? scroller.clientHeight + '/' + scroller.scrollHeight + ' top ' + Math.round(scroller.scrollTop) : '') +
+      ', items ' + items.length + (index >= 0 ? ' at ' + index + ' h ' + Math.round(items[index].getBoundingClientRect().height) : ''));
+
+    var ways = [
+      ['item', function () {
+        var target = items[index + dir];
+        if (!target || !scroller) return false;
+        var delta = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+        try { scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: 'instant' }); } catch (e) { scroller.scrollTop += delta; }
+        try { target.scrollIntoView({ block: 'start', behavior: 'instant' }); } catch (e) { /* ignore */ }
+        return true;
+      }],
+      ['button', function () {
+        var b = navButton(dir);
+        if (!b) return false;
+        b.click();
+        return true;
+      }],
+      ['screen', function () {
+        if (!scroller) return false;
+        var step = scroller.clientHeight || window.innerHeight;
+        try { scroller.scrollBy({ top: dir * step, behavior: 'instant' }); } catch (e) { scroller.scrollTop += dir * step; }
+        return true;
+      }],
+      ['key', function () {
+        var key = dir > 0 ? 'ArrowDown' : 'ArrowUp';
+        var code = dir > 0 ? 40 : 38;
+        [scroller, document.activeElement || document.body, document].forEach(function (t) {
+          if (!t) return;
+          try {
+            t.dispatchEvent(new KeyboardEvent('keydown', { key: key, code: key, keyCode: code, which: code, bubbles: true }));
+          } catch (e) { /* ignore */ }
+        });
+        return true;
+      }]
+    ];
+
+    function attempt(n) {
+      if (n >= ways.length) {
+        log('shorts: did not move, still ' + startId);
+        settleOn(dir, why, 0);
         return;
       }
-      var key = dir > 0 ? 'ArrowDown' : 'ArrowUp';
-      var code = dir > 0 ? 40 : 38;
-      [document.activeElement || document.body, document].forEach(function (target) {
-        try {
-          target.dispatchEvent(new KeyboardEvent('keydown', { key: key, code: key, keyCode: code, which: code, bubbles: true }));
-        } catch (e) { /* ignore */ }
-      });
-      setTimeout(function () {
-        if (location.href === before) log('shorts: did not move');
-        settleOn(dir, why, location.href !== before ? 4 : 0);
-      }, 800);
-    }, 700);
+      var name = ways[n][0];
+      var tried = false;
+      try { tried = ways[n][1](); } catch (e) { tried = false; }
+      if (!tried) { attempt(n + 1); return; }
+      var waited = 0;
+      (function check() {
+        if (shortId() !== startId) {
+          log('shorts: moved by ' + name + ' to ' + shortId());
+          settleOn(dir, why, 4);
+          return;
+        }
+        waited += 150;
+        if (waited < 1200) { setTimeout(check, 150); return; }
+        attempt(n + 1);
+      })();
+    }
+    attempt(0);
   }
 
   // A Short loops forever. While it is shown minimized (PiP, background) the next one starts
