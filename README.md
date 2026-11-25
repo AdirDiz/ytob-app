@@ -122,8 +122,9 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
 ## Shorts in PiP and in the background
 
 - On a Shorts page the app's rewind / forward / previous / next buttons (PiP, notification, lock screen,
-  headset) switch to the previous / next Short (`shortsStep` in `media.js`: the Shorts list is scrolled one
-  screen; if it does not move, ArrowUp/ArrowDown are sent). PiP and the notification show previous / next
+  headset) switch to the previous / next Short (`shortsStep` in `media.js`). Ways are tried in order until the
+  Short id in the address changes: scroll the carousel to the next item (its real height, not the screen's),
+  YouTube's own next/previous button, a whole-screen scroll, ArrowUp/ArrowDown. The log says which worked. PiP and the notification show previous / next
   icons for Shorts.
   In PiP the fill mode is switched off while the list moves (a pinned player keeps YouTube from starting the
   next Short), the list jumps a whole screen at once, then only the Short in the middle of the screen plays
