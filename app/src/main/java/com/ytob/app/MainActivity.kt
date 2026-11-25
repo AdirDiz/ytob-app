@@ -47,6 +47,7 @@ import com.ytob.app.ui.MiniPlayerOverlay
 import com.ytob.app.web.UrlPolicy
 import com.ytob.app.web.WebViewSetup
 import com.ytob.app.web.YtChromeClient
+import com.ytob.app.web.YtWebView
 import com.ytob.app.web.YtWebViewClient
 import kotlin.math.roundToInt
 
@@ -174,7 +175,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createWebView(): WebView {
-        val view = WebView(this).apply {
+        val view = YtWebView(this, keepVisible = ::keepPageVisible).apply {
             setBackgroundColor(getColor(R.color.page_background))
         }
         WebViewSetup.configure(view)
@@ -186,6 +187,19 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         view.webChromeClient = YtChromeClient(this)
         features.onWebViewCreated(view)
         return view
+    }
+
+    /**
+     * The page of [view] is kept "on screen" for Chromium while its video should go on:
+     * in PiP, or with background playback on for the WebView that plays the video.
+     */
+    private fun keepPageVisible(view: WebView): Boolean {
+        if (isInPictureInPictureMode || pipEntering) return true
+        return hub.settings.background && hub.isSource(view) && hub.state.hasMedia
+    }
+
+    private fun refreshPageVisibility() {
+        allWebViews().forEach { (it as? YtWebView)?.refreshVisibility() }
     }
 
     private fun destroyWebView(view: WebView) {
@@ -245,6 +259,9 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         val s = hub.state
         miniOverlay?.setPlaying(s.playing)
         updatePipParams()
+        // A video that is played from the notification while the app is hidden needs the
+        // page to count as visible again.
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) refreshPageVisibility()
         if (s.playing && hub.settings.background) askNotificationPermissionOnce()
     }
 
@@ -255,6 +272,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
             MediaJs.setBackground(it, background)
         }
         hub.onSettingsChanged()
+        refreshPageVisibility()
         lastPipKey = ""
         updatePipParams()
     }
@@ -457,6 +475,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipEntering = false
+        refreshPageVisibility()
         if (isInPictureInPictureMode) {
             menuButton.visibility = View.GONE
             if (miniWebView != null) showMiniFull() else if (customView == null) MediaJs.fill(webView, true)
