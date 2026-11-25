@@ -89,6 +89,9 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     private var pipEntering = false
     private var lastPipKey = ""
 
+    /** Page width outside PiP; in PiP the video page keeps this width and is scaled down. */
+    private var normalPageWidth = 0
+
     private val fileChooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
         fileCallback = null
@@ -132,6 +135,14 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         root.addView(menuButton)
         root.addView(fullscreenContainer, matchParent())
         menuButton.followParent(root)
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (isInPictureInPictureMode) {
+                layoutForPip()
+            } else {
+                val contentWidth = root.width - root.paddingLeft - root.paddingRight
+                if (contentWidth > 0) normalPageWidth = contentWidth
+            }
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             if (customView == null && !isInPictureInPictureMode) {
@@ -396,11 +407,38 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     /** Mini player fills the whole window (PiP), keeping its WebView attached. */
     private fun showMiniFull() {
         val mini = miniWebView ?: return
-        resetMiniTransform(mini)
-        mini.layoutParams = matchParent()
         mini.clipToOutline = false
         miniOverlay?.visibility = View.GONE
         webView.visibility = View.INVISIBLE
+        layoutForPip()
+    }
+
+    /**
+     * In PiP the window is a few centimetres wide. Laid out at that size, YouTube's page breaks
+     * its player (half of the video black), so the video page keeps its normal width, gets the
+     * PiP window's proportions, and is scaled down to fit the window.
+     */
+    private fun layoutForPip() {
+        if (customView != null) return
+        val view = miniWebView ?: webView
+        val width = root.width
+        val height = root.height
+        if (width <= 0 || height <= 0) return
+        val pageWidth = maxOf(normalPageWidth, width)
+        val pageHeight = (pageWidth.toLong() * height / width).toInt()
+        val params = view.layoutParams as? FrameLayout.LayoutParams
+        if (params == null || params.width != pageWidth || params.height != pageHeight ||
+            params.gravity != (Gravity.TOP or Gravity.START)
+        ) {
+            view.layoutParams = FrameLayout.LayoutParams(pageWidth, pageHeight, Gravity.TOP or Gravity.START)
+        }
+        val scale = width.toFloat() / pageWidth
+        view.pivotX = 0f
+        view.pivotY = 0f
+        view.scaleX = scale
+        view.scaleY = scale
+        view.translationX = 0f
+        view.translationY = 0f
     }
 
     private fun resetMiniTransform(view: View) {
@@ -523,10 +561,21 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         refreshPageVisibility()
         if (isInPictureInPictureMode) {
             menuButton.visibility = View.GONE
-            if (miniWebView != null) showMiniFull() else if (customView == null) MediaJs.fill(webView, true)
+            if (miniWebView != null) {
+                showMiniFull()
+            } else if (customView == null) {
+                MediaJs.fill(webView, true)
+                layoutForPip()
+            }
         } else {
             if (customView == null) menuButton.visibility = View.VISIBLE
-            if (miniWebView != null) layoutMiniPlayer() else MediaJs.fill(webView, false)
+            if (miniWebView != null) {
+                layoutMiniPlayer()
+            } else {
+                resetMiniTransform(webView)
+                webView.layoutParams = matchParent()
+                MediaJs.fill(webView, false)
+            }
             // The PiP window was closed (not expanded back): stop the video like YouTube does.
             if (lifecycle.currentState == Lifecycle.State.CREATED) {
                 hub.command("pause")
