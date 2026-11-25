@@ -20,6 +20,12 @@ interface WebFeature {
     /** Global variables (name to JSON value) the feature's scripts read. */
     fun scriptGlobals(): Map<String, String> = emptyMap()
 
+    /**
+     * Complete scripts added to YouTube pages separately from the modules, each in its own
+     * script, so an error in one does not stop the others (the user's own user.js).
+     */
+    fun separateScripts(): List<String> = emptyList()
+
     /** Called once after the WebView is configured, before the first page loads. */
     fun onWebViewCreated(webView: WebView) {}
 

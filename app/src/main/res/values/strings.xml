@@ -65,4 +65,21 @@
     <string name="menu_dislikes_switch">Дизлайки: число рядом с кнопкой</string>
     <string name="menu_skipped">SponsorBlock: пропущено отрезков за сеанс: %1$d</string>
     <string name="categories_title">Что проматывать</string>
+    <string name="menu_style_section">Вид</string>
+    <string name="menu_compact_switch">Компактные шторки, меню и комментарии</string>
+    <string name="menu_shorts_switch">Скрыть Shorts</string>
+    <string name="menu_clutter_switch">Скрыть промо и лишние блоки</string>
+    <string name="menu_user_files_switch">Свой CSS и JS (user.css, user.js)</string>
+    <string name="menu_user_files_help">Как поправить свой CSS и JS…</string>
+    <string name="menu_user_files_status">Свой CSS: %1$s, JS: %2$s</string>
+    <string name="menu_user_files_off">Свой CSS и JS выключены</string>
+    <string name="user_file_downloaded">из репозитория</string>
+    <string name="user_file_bundled">встроенный</string>
+    <string name="user_js_empty">пустой</string>
+    <string name="user_files_updated">Обновлено: %1$s</string>
+    <string name="user_files_same">user.css и user.js без изменений</string>
+    <string name="user_files_failed">Не удалось проверить user.css и user.js: %1$s</string>
+    <string name="user_files_edit_css">Править user.css</string>
+    <string name="user_files_edit_js">Править user.js</string>
+    <string name="user_files_help">Свои стили (user.css) и скрипт (user.js) лежат рядом с фильтрами, в публичном репозитории ytob-rules на GitHub:\n%1$s\n%2$s\n\nКак поправить с телефона:\n1. Нажми «Править user.css» или «Править user.js» ниже. Откроется GitHub (нужно войти в аккаунт).\n2. Измени текст и нажми «Commit changes», потом ещё раз «Commit changes».\n3. Вернись сюда и нажми «Обновить фильтры». CSS применится сразу, JS после перезагрузки страницы (она произойдёт сама). GitHub может отдавать старую копию ещё до 5 минут.\n\nПодсказки и примеры есть прямо в файлах. Правила CSS пиши с !important. Ошибка в user.js не сломает блокировку рекламы: скрипт работает отдельно, а его ошибки видны в журнале (строки «user.js»).\n\nЕсли удалить файл из репозитория, приложение вернётся к встроенному варианту.</string>
 </resources>
