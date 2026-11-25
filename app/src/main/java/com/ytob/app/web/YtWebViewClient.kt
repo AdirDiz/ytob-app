@@ -67,6 +67,7 @@ class YtWebViewClient(
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
         super.doUpdateVisitedHistory(view, url, isReload)
         onUrlChanged(view, url)
+        features.onUrlChanged(view, url)
     }
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {

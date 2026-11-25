@@ -27,6 +27,9 @@ interface WebFeature {
 
     fun onPageFinished(webView: WebView, url: String) {}
 
+    /** Every navigation of the top page, including YouTube's in-page ones (history.pushState). */
+    fun onUrlChanged(webView: WebView, url: String) {}
+
     /** Return a response to replace (or block) a request, or null to let it through. */
     fun interceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? = null
 }

@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import com.ytob.app.adblock.AdBlockFeature
 import com.ytob.app.adblock.AdBlocker
+import com.ytob.app.extras.ExtrasFeature
 import com.ytob.app.feature.FeatureRegistry
 import com.ytob.app.inject.ScriptInjector
 import com.ytob.app.media.MediaActions
@@ -69,6 +70,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     private lateinit var menuButton: MenuButton
     private lateinit var adBlocker: AdBlocker
     private lateinit var hub: MediaHub
+    private lateinit var extras: ExtrasFeature
     private lateinit var injector: ScriptInjector
     private lateinit var features: FeatureRegistry
     private lateinit var appMenu: AppMenu
@@ -104,8 +106,9 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         val app = application as YtobApp
         adBlocker = app.adBlocker
         hub = app.mediaHub
+        extras = app.extras
         injector = ScriptInjector(this)
-        features = FeatureRegistry(listOf(MediaFeature(hub), AdBlockFeature(adBlocker)), injector)
+        features = FeatureRegistry(listOf(MediaFeature(hub), AdBlockFeature(adBlocker), extras), injector)
         appMenu = AppMenu(
             context = this,
             adBlocker = adBlocker,
@@ -114,6 +117,9 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
             injectionFallback = !injector.isDocumentStartSupported,
             onReload = { webView.reload() },
             onPlaybackChanged = ::onPlaybackSettingsChanged,
+            extras = extras.settings,
+            onExtrasChanged = ::onExtrasSettingsChanged,
+            skippedSegments = { extras.skippedCount.get() },
             playbackLog = { hub.logText() },
             clearPlaybackLog = { hub.clearLog() },
         )
@@ -290,6 +296,12 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         refreshPageVisibility()
         lastPipKey = ""
         updatePipParams()
+    }
+
+    /** SponsorBlock or dislike settings changed: the open pages switch at once, no reload. */
+    private fun onExtrasSettingsChanged() {
+        allWebViews().forEach { features.installScripts(it) }
+        extras.applySettings(allWebViews())
     }
 
     /** Media notifications work without it, but some phones hide them until it is granted. */

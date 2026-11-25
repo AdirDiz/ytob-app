@@ -19,6 +19,8 @@ import com.ytob.app.BuildConfig
 import com.ytob.app.R
 import com.ytob.app.adblock.AdBlocker
 import com.ytob.app.adblock.RulesRepository
+import com.ytob.app.extras.ExtrasSettings
+import com.ytob.app.extras.SegmentCategory
 import com.ytob.app.media.PlaybackSettings
 import java.text.DateFormat
 import java.util.Date
@@ -26,7 +28,7 @@ import kotlin.math.roundToInt
 
 /**
  * The app menu: rules status, ad blocking on/off, playback switches ("Фон", "PiP",
- * mini player), "Обновить фильтры", rules source and page reload. Changes of rules or of the switch reach the page through [AdBlocker]'s
+ * mini player), SponsorBlock (on/off, categories, seek bar marks), dislike counts, "Обновить фильтры", rules source and page reload. Changes of rules or of the switch reach the page through [AdBlocker]'s
  * listeners, which the activity uses to re-register the scripts and reload.
  */
 class AppMenu(
@@ -37,6 +39,9 @@ class AppMenu(
     private val injectionFallback: Boolean,
     private val onReload: () -> Unit,
     private val onPlaybackChanged: () -> Unit,
+    private val extras: ExtrasSettings,
+    private val onExtrasChanged: () -> Unit,
+    private val skippedSegments: () -> Int,
     private val playbackLog: () -> String,
     private val clearPlaybackLog: () -> Unit,
 ) {
@@ -83,12 +88,7 @@ class AppMenu(
         }
         root.addView(toggle, matchWidth())
 
-        root.addView(TextView(context).apply {
-            setText(R.string.menu_playback_section)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            alpha = 0.7f
-            setPadding(0, dp(14), 0, 0)
-        })
+        root.addView(sectionTitle(R.string.menu_playback_section))
         root.addView(settingSwitch(R.string.menu_background_switch, playback.background) { checked ->
             playback.background = checked
             toast(if (checked) R.string.background_on else R.string.background_off)
@@ -102,6 +102,21 @@ class AppMenu(
         root.addView(settingSwitch(R.string.menu_mini_switch, playback.miniPlayer) { checked ->
             playback.miniPlayer = checked
             onPlaybackChanged()
+        }, matchWidth())
+
+        root.addView(sectionTitle(R.string.menu_extras_section))
+        root.addView(settingSwitch(R.string.menu_sponsorblock_switch, extras.sponsorBlock) { checked ->
+            extras.sponsorBlock = checked
+            onExtrasChanged()
+        }, matchWidth())
+        root.addView(actionButton(R.string.menu_sponsorblock_categories) { editCategories() }, matchWidth())
+        root.addView(settingSwitch(R.string.menu_marks_switch, extras.seekBarMarks) { checked ->
+            extras.seekBarMarks = checked
+            onExtrasChanged()
+        }, matchWidth())
+        root.addView(settingSwitch(R.string.menu_dislikes_switch, extras.dislikes) { checked ->
+            extras.dislikes = checked
+            onExtrasChanged()
         }, matchWidth())
 
         updateButton = actionButton(R.string.menu_update_rules) { updateRules() }
@@ -141,6 +156,7 @@ class AppMenu(
             context.getString(R.string.menu_last_check_never)
         }
         lines += context.getString(R.string.menu_blocked, adBlocker.blockedCount.get())
+        lines += context.getString(R.string.menu_skipped, skippedSegments())
         if (injectionFallback) lines += context.getString(R.string.menu_injection_fallback)
         statusText.text = lines.joinToString("\n")
     }
@@ -196,6 +212,27 @@ class AppMenu(
             .show()
     }
 
+    private fun editCategories() {
+        val all = SegmentCategory.entries
+        val selected = extras.categories
+        val checked = BooleanArray(all.size) { all[it] in selected }
+        AlertDialog.Builder(context)
+            .setTitle(R.string.categories_title)
+            .setMultiChoiceItems(all.map { it.label }.toTypedArray(), checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton(R.string.source_save) { _, _ ->
+                extras.categories = all.filterIndexed { i, _ -> checked[i] }.toSet()
+                onExtrasChanged()
+            }
+            .setNeutralButton(R.string.source_reset) { _, _ ->
+                extras.categories = all.filter { it.defaultOn }.toSet()
+                onExtrasChanged()
+            }
+            .setNegativeButton(R.string.menu_close, null)
+            .show()
+    }
+
     private fun showLog() {
         val text = playbackLog().ifEmpty { context.getString(R.string.log_empty) }
         val view = TextView(context).apply {
@@ -222,6 +259,13 @@ class AppMenu(
             }
             .setNegativeButton(R.string.log_clear) { _, _ -> clearPlaybackLog() }
             .show()
+    }
+
+    private fun sectionTitle(textRes: Int): TextView = TextView(context).apply {
+        setText(textRes)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        alpha = 0.7f
+        setPadding(0, dp(14), 0, 0)
     }
 
     private fun settingSwitch(textRes: Int, checked: Boolean, onChange: (Boolean) -> Unit): SwitchCompat =
