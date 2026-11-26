@@ -743,6 +743,11 @@
       var item = touched[i];
       for (var prop in item.saved) {
         if (!Object.prototype.hasOwnProperty.call(item.saved, prop)) continue;
+        // YouTube may have set its own value meanwhile (the Shorts list moves its items with
+        // inline transforms): that one is current, the saved one would put a stale position
+        // back and show an empty, black item while the sound comes from another.
+        if (item.el.style.getPropertyValue(prop) !== NEUTRAL[prop] ||
+          item.el.style.getPropertyPriority(prop) !== 'important') continue;
         var s = item.saved[prop];
         if (s[0]) item.el.style.setProperty(prop, s[0], s[1]);
         else item.el.style.removeProperty(prop);
@@ -799,6 +804,79 @@
     }
   }
 
+  // Back from PiP to the full window. Two things could leave a black picture with the sound on:
+  // - after Shorts were switched in PiP, the list can rest on another item than the one whose
+  //   <video> plays (a preloaded neighbour, never started, is black);
+  // - Chromium sometimes does not redraw a video whose layer was resized and moved (fixed,
+  //   full window) until something changes it.
+  // So the list is moved to the playing Short, and if the video then shows no new frame, it is
+  // redrawn.
+  var leaveTimer = 0;
+
+  function leaveFill() {
+    stepRefill = false;   // a Shorts switch still running must not pin the video again
+    setFill(false);
+    clearTimeout(leaveTimer);
+    // The window gets its normal size a moment later; positions are measured after that.
+    leaveTimer = setTimeout(function () {
+      leaveTimer = 0;
+      if (fillOn) return;
+      var v = findVideo();
+      if (!v) return;
+      if (pageKind() === 'shorts') showPlayingShort(v);
+      checkPicture(v, 0);
+    }, 400);
+  }
+
+  function showPlayingShort(v) {
+    if (v.paused || v.ended) return;
+    var c = centredVideo();
+    if (!c || c === v) return;
+    var scroller = scrollerOf(v);
+    var items = carouselItems(scroller);
+    for (var i = 0; i < items.length; i++) {
+      if (!items[i].contains(v)) continue;
+      var delta = items[i].getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      stepAt = Date.now();   // the list is moved by the app: no takeover by another <video>
+      try { scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: 'instant' }); } catch (e) { scroller.scrollTop += delta; }
+      log('shorts: back from PiP, list moved to the playing Short (item ' + i + ')');
+      return;
+    }
+    // The playing video is not in the list: let the Short on screen play instead.
+    log('shorts: back from PiP, playing video not in the list, starting the one on screen');
+    activeShort = c;
+    commandedPauseAt = Date.now();
+    try { v.pause(); } catch (e) { /* ignore */ }
+    try {
+      var p = c.play();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } catch (e) { /* ignore */ }
+    schedule();
+  }
+
+  // A playing video presents a frame every few dozen milliseconds; none for 800 ms means it is
+  // not drawn. First a new compositing layer is forced, then a seek in place (a fresh frame).
+  function checkPicture(v, attempt) {
+    if (typeof v.requestVideoFrameCallback !== 'function') return;
+    var drawn = false;
+    try { v.requestVideoFrameCallback(function () { drawn = true; }); } catch (e) { return; }
+    setTimeout(function () {
+      if (drawn || fillOn || inBackground || !v.isConnected || v.paused || v.ended) return;
+      log('picture: no new frame after PiP, redraw (' + (attempt === 0 ? 'layer' : 'seek') + ')');
+      if (attempt === 0) {
+        var saved = [v.style.getPropertyValue('transform'), v.style.getPropertyPriority('transform')];
+        v.style.setProperty('transform', 'translateZ(0)', 'important');
+        setTimeout(function () {
+          if (saved[0]) v.style.setProperty('transform', saved[0], saved[1]);
+          else v.style.removeProperty('transform');
+        }, 100);
+      } else {
+        try { v.currentTime = v.currentTime; } catch (e) { /* not seekable */ }
+      }
+      if (attempt < 2) checkPicture(v, attempt + 1);
+    }, 800);
+  }
+
   // ---------------------------------------------------------------- Leaving a playing video
   // A tap on the YouTube logo, a channel name or another page link while a video plays: the
   // app keeps the video in its mini player and opens that page below it.
@@ -850,7 +928,9 @@
     setBackground: function (on) { spoof = !!on; log('background mode ' + spoof); },
     setMini: function (on) { miniEnabled = !!on; },
     setForeground: function (foreground) { inBackground = !foreground; log('app ' + (foreground ? 'on screen' : 'hidden')); },
-    fill: setFill,
+    fill: function (on) {
+      if (on) { clearTimeout(leaveTimer); setFill(true); } else leaveFill();
+    },
     refresh: function () { send(true); }
   };
   try {
