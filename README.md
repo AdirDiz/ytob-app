@@ -135,10 +135,12 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   follows whichever `<video>` plays; otherwise PiP showed a still first frame while the sound came from
   another element.
 - Back from PiP to the full window (`leaveFill` in `media.js`): the fill mode gives back only the inline styles
-  YouTube did not change meanwhile (the Shorts list moves its items itself), the list is moved to the Short whose
-  `<video>` plays, and if that video shows no new frame for 800 ms it is redrawn (new layer, then a seek in
-  place). Before, after switching Shorts in PiP the full window could stay black while the sound played.
-  Log lines: `shorts: back from PiP…`, `picture: no new frame after PiP…`.
+  YouTube did not change meanwhile (the Shorts list moves its items itself). 0.5 s and 1.6 s later the playing
+  `<video>` is checked and one `back from PiP (n): …` log line says where it is, how much of the window it covers,
+  what covers it, which list item is on screen and which holds the video, and whether new frames come.
+  A playing Short that is not on screen: the page is asked to place its player again (1 px scroll, resize
+  event), then the list goes to the item with the video. A video on screen without new frames is redrawn
+  (new layer, then a seek in place).
 - While a Short plays minimized (PiP or app in the background), it does not loop: `loop` is switched off and
   the next Short starts when it ends (a jump from the end back to the start also counts). Back on screen,
   looping is restored. Log lines start with `shorts:`.

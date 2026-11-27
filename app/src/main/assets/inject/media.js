@@ -804,77 +804,166 @@
     }
   }
 
-  // Back from PiP to the full window. Two things could leave a black picture with the sound on:
-  // - after Shorts were switched in PiP, the list can rest on another item than the one whose
-  //   <video> plays (a preloaded neighbour, never started, is black);
-  // - Chromium sometimes does not redraw a video whose layer was resized and moved (fixed,
-  //   full window) until something changes it.
-  // So the list is moved to the playing Short, and if the video then shows no new frame, it is
-  // redrawn.
-  var leaveTimer = 0;
+  // Back from PiP to the full window. After Shorts were switched in PiP, the full window could
+  // stay black while the sound played. Possible causes, each checked and repaired here:
+  // - the playing <video> (YouTube moves one player between the Shorts) is not on screen: it
+  //   stayed in another item of the list, or the list rests on another item;
+  // - something else covers it (the item's own dark cover);
+  // - Chromium does not redraw a video whose layer was resized and moved until something changes.
+  // The window gets its normal size a moment after PiP ends, so checks run twice, and every
+  // check writes one "back from PiP" line to the log.
+  var leaveTimers = [];
+
+  function clearLeaveTimers() {
+    for (var i = 0; i < leaveTimers.length; i++) clearTimeout(leaveTimers[i]);
+    leaveTimers = [];
+  }
 
   function leaveFill() {
     stepRefill = false;   // a Shorts switch still running must not pin the video again
     setFill(false);
-    clearTimeout(leaveTimer);
-    // The window gets its normal size a moment later; positions are measured after that.
-    leaveTimer = setTimeout(function () {
-      leaveTimer = 0;
-      if (fillOn) return;
-      var v = findVideo();
-      if (!v) return;
-      if (pageKind() === 'shorts') showPlayingShort(v);
-      checkPicture(v, 0);
-    }, 400);
+    clearLeaveTimers();
+    [500, 1600].forEach(function (delay, n) {
+      leaveTimers.push(setTimeout(function () {
+        if (!fillOn) checkAfterLeave(n);
+      }, delay));
+    });
   }
 
-  function showPlayingShort(v) {
-    if (v.paused || v.ended) return;
-    var c = centredVideo();
-    if (!c || c === v) return;
-    var scroller = scrollerOf(v);
-    var items = carouselItems(scroller);
+  function rectText(r) {
+    return Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height);
+  }
+
+  // Share of the window the video covers (0..1).
+  function onScreenShare(v) {
+    var r = v.getBoundingClientRect();
+    var w = window.innerWidth || 1;
+    var h = window.innerHeight || 1;
+    var visW = Math.max(0, Math.min(r.right, w) - Math.max(r.left, 0));
+    var visH = Math.max(0, Math.min(r.bottom, h) - Math.max(r.top, 0));
+    return (visW * visH) / (w * h);
+  }
+
+  // The element on top in the middle of the video, if it is not the video or its own player.
+  function coverOf(v) {
+    var r = v.getBoundingClientRect();
+    var x = Math.min(Math.max((r.left + r.right) / 2, 1), (window.innerWidth || 2) - 1);
+    var y = Math.min(Math.max((r.top + r.bottom) / 2, 1), (window.innerHeight || 2) - 1);
+    var el = document.elementFromPoint(x, y);
+    if (!el || el === v) return null;
+    var player = v.closest && v.closest('.html5-video-player, #movie_player');
+    if (player && player.contains(el)) return null;
+    return el;
+  }
+
+  // The item the list rests on, by position only.
+  function itemOnScreen(items, scroller) {
+    var top = scroller.getBoundingClientRect().top;
+    var best = -1;
+    var dist = Infinity;
     for (var i = 0; i < items.length; i++) {
-      if (!items[i].contains(v)) continue;
-      var delta = items[i].getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      stepAt = Date.now();   // the list is moved by the app: no takeover by another <video>
-      try { scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: 'instant' }); } catch (e) { scroller.scrollTop += delta; }
-      log('shorts: back from PiP, list moved to the playing Short (item ' + i + ')');
-      return;
+      var d = Math.abs(items[i].getBoundingClientRect().top - top);
+      if (d < dist) { dist = d; best = i; }
     }
-    // The playing video is not in the list: let the Short on screen play instead.
-    log('shorts: back from PiP, playing video not in the list, starting the one on screen');
-    activeShort = c;
-    commandedPauseAt = Date.now();
-    try { v.pause(); } catch (e) { /* ignore */ }
-    try {
-      var p = c.play();
-      if (p && typeof p.catch === 'function') p.catch(function () {});
-    } catch (e) { /* ignore */ }
-    schedule();
+    return best;
   }
 
-  // A playing video presents a frame every few dozen milliseconds; none for 800 ms means it is
-  // not drawn. First a new compositing layer is forced, then a seek in place (a fresh frame).
-  function checkPicture(v, attempt) {
-    if (typeof v.requestVideoFrameCallback !== 'function') return;
+  function itemIndexOf(items, el) {
+    for (var i = 0; i < items.length; i++) if (items[i].contains(el)) return i;
+    return -1;
+  }
+
+  function checkAfterLeave(round) {
+    var v = findVideo();
+    if (!v) { log('back from PiP: no video'); return; }
     var drawn = false;
-    try { v.requestVideoFrameCallback(function () { drawn = true; }); } catch (e) { return; }
+    if (typeof v.requestVideoFrameCallback === 'function') {
+      try { v.requestVideoFrameCallback(function () { drawn = true; }); } catch (e) { drawn = true; }
+    } else {
+      drawn = true;
+    }
     setTimeout(function () {
-      if (drawn || fillOn || inBackground || !v.isConnected || v.paused || v.ended) return;
-      log('picture: no new frame after PiP, redraw (' + (attempt === 0 ? 'layer' : 'seek') + ')');
-      if (attempt === 0) {
-        var saved = [v.style.getPropertyValue('transform'), v.style.getPropertyPriority('transform')];
-        v.style.setProperty('transform', 'translateZ(0)', 'important');
-        setTimeout(function () {
-          if (saved[0]) v.style.setProperty('transform', saved[0], saved[1]);
-          else v.style.removeProperty('transform');
-        }, 100);
-      } else {
-        try { v.currentTime = v.currentTime; } catch (e) { /* not seekable */ }
+      if (fillOn) return;
+      var playing = !v.paused && !v.ended;
+      var shorts = pageKind() === 'shorts';
+      var share = onScreenShare(v);
+      var cover = coverOf(v);
+      var scroller = shorts ? scrollerOf(v) : null;
+      var items = carouselItems(scroller);
+      var at = scroller ? itemOnScreen(items, scroller) : -1;
+      var own = itemIndexOf(items, v);
+      log('back from PiP (' + (round + 1) + '): ' + document.querySelectorAll('video').length + ' video(s), ' +
+        (playing ? 'playing' : 'paused') + ' ' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) +
+        ' at ' + rectText(v.getBoundingClientRect()) + ' in ' + window.innerWidth + 'x' + window.innerHeight +
+        ', on screen ' + Math.round(share * 100) + '%' + (cover ? ', covered by ' + describeEl(cover) : '') +
+        (shorts ? ', list item ' + at + ', video in item ' + own : '') +
+        ', frames ' + (drawn ? 'yes' : 'NO') + ', opacity ' + getComputedStyle(v).opacity +
+        ', visibility ' + getComputedStyle(v).visibility);
+      if (!playing) return;
+      if (shorts && share < 0.2) {
+        repairShortPosition(v, scroller, items, own);
+      } else if (!drawn) {
+        redrawVideo(v, round);
       }
-      if (attempt < 2) checkPicture(v, attempt + 1);
     }, 800);
+  }
+
+  // The playing video is not on screen. First YouTube is asked to place its player again (the
+  // list "moves" by one pixel and the window "resizes"); if that does not help, the list goes
+  // to the item that holds the video.
+  function repairShortPosition(v, scroller, items, own) {
+    stepAt = Date.now();   // no takeover by another <video> while the list moves
+    if (scroller) {
+      var top = scroller.scrollTop;
+      try { scroller.scrollTop = top + 1; } catch (e) { /* ignore */ }
+      setTimeout(function () { try { scroller.scrollTop = top; } catch (e) { /* ignore */ } }, 50);
+    }
+    try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
+    log('shorts: back from PiP, video not on screen: asked the page to place its player again');
+    setTimeout(function () {
+      if (fillOn || onScreenShare(v) >= 0.2) {
+        log('shorts: back from PiP, video on screen again');
+        return;
+      }
+      if (scroller && own >= 0 && items[own]) {
+        var delta = items[own].getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+        stepAt = Date.now();
+        try { scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: 'instant' }); } catch (e) { scroller.scrollTop += delta; }
+        log('shorts: back from PiP, list moved to the item with the video (' + own + ')');
+        return;
+      }
+      // The video is in no item: start the Short on screen instead.
+      var c = centredVideo();
+      if (c && c !== v) {
+        log('shorts: back from PiP, playing video not in the list, starting the one on screen');
+        activeShort = c;
+        commandedPauseAt = Date.now();
+        try { v.pause(); } catch (e) { /* ignore */ }
+        try {
+          var p = c.play();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        } catch (e) { /* ignore */ }
+        schedule();
+      } else {
+        log('shorts: back from PiP, video still not on screen, nothing else to try');
+      }
+    }, 600);
+  }
+
+  // A playing video on screen that shows no new frame: first a new compositing layer, then a
+  // seek in place (a fresh frame).
+  function redrawVideo(v, round) {
+    log('picture: no new frame after PiP, redraw (' + (round === 0 ? 'layer' : 'seek') + ')');
+    if (round === 0) {
+      var saved = [v.style.getPropertyValue('transform'), v.style.getPropertyPriority('transform')];
+      v.style.setProperty('transform', 'translateZ(0)', 'important');
+      setTimeout(function () {
+        if (saved[0]) v.style.setProperty('transform', saved[0], saved[1]);
+        else v.style.removeProperty('transform');
+      }, 100);
+    } else {
+      try { v.currentTime = v.currentTime; } catch (e) { /* not seekable */ }
+    }
   }
 
   // ---------------------------------------------------------------- Leaving a playing video
@@ -929,7 +1018,7 @@
     setMini: function (on) { miniEnabled = !!on; },
     setForeground: function (foreground) { inBackground = !foreground; log('app ' + (foreground ? 'on screen' : 'hidden')); },
     fill: function (on) {
-      if (on) { clearTimeout(leaveTimer); setFill(true); } else leaveFill();
+      if (on) { clearLeaveTimers(); setFill(true); } else leaveFill();
     },
     refresh: function () { send(true); }
   };
