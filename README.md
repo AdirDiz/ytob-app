@@ -141,6 +141,13 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   A playing Short that is not on screen: the page is asked to place its player again (1 px scroll, resize
   event), then the list goes to the item with the video. A video on screen without new frames is redrawn
   (new layer, then a seek in place).
+  The log line also gives the list and item heights and how far the list rests from an item. If the list rests
+  between two items, an item is not as high as the list, or a vertical Short's player does not reach the top and
+  bottom of the window (all left at the PiP window's size), a black strip shows: the page gets a resize event and
+  the list is put back on the item. A 3:4 or wider Short keeps its black bars, as in YouTube.
+- Pauses after a Shorts switch: the app stops the previous Short directly on its element, so YouTube's own
+  `pause()` calls are not let through meanwhile (the new Short used to stand still in PiP until PLAY). In fill
+  mode a pause that got through anyway is resumed, like in the background.
 - While a Short plays minimized (PiP or app in the background), it does not loop: `loop` is switched off and
   the next Short starts when it ends (a jump from the end back to the start also counts). Back on screen,
   looping is restored. Log lines start with `shorts:`.

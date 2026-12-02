@@ -138,6 +138,17 @@
   STEALTH.disguise(pauseHook, nativePause);
   HTMLMediaElement.prototype.pause = pauseHook;
 
+  // Ytob itself stops a Short that is no longer the current one. That pause goes straight to
+  // the element: it must not open a window in which YouTube's own pause() calls get through
+  // (they used to, right after a Shorts switch in PiP, and the new Short stood still).
+  var ownPauseAt = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function pauseOther(media) {
+    if (!media || media.paused) return;
+    if (ownPauseAt) ownPauseAt.set(media, Date.now());
+    try { nativePause.call(media); } catch (e) { /* ignore */ }
+  }
+
   // ---------------------------------------------------------------- 2. Bridge
 
   var pageMeta = null;      // what YouTube itself puts into navigator.mediaSession.metadata
@@ -327,10 +338,15 @@
 
   function onPause(video) {
     var bySite = Date.now() - lastPauseCallAt < 300;
-    log('paused' + (video.ended ? ' (ended)' : '') + (bySite ? '' : ' by the browser, not by pause()') +
+    var own = ownPauseAt && Date.now() - (ownPauseAt.get(video) || 0) < 1000;
+    log('paused' + (video.ended ? ' (ended)' : '') + (own ? ' by Ytob (not the current Short)' :
+      bySite ? '' : ' by the browser, not by pause()') +
       ' bg=' + inBackground + ' focus=' + windowFocused() + ' fill=' + fillOn);
-    if (!spoof || video.ended) return;
-    if (!inBackground && windowFocused()) return;
+    if (!spoof || video.ended || own) return;
+    // In PiP the window keeps its focus, so fill mode counts too: nobody can tap YouTube's
+    // own pause button there.
+    if (!userCannotReachPlayer()) return;
+    if (video !== findVideo()) return;   // not the current Short
     if (Date.now() - commandedPauseAt < 2000) return;
     var now = Date.now();
     resumeTimes = resumeTimes.filter(function (t) { return now - t < 60000; });
@@ -470,10 +486,9 @@
     if (v) {
       activeShort = v;
       // Only the new Short may play: the previous one would keep its sound otherwise.
-      commandedPauseAt = Date.now();
       var list = document.querySelectorAll('video');
       for (var i = 0; i < list.length; i++) {
-        if (list[i] !== v && !list[i].paused) { try { list[i].pause(); } catch (e) { /* ignore */ } }
+        if (list[i] !== v) pauseOther(list[i]);
       }
     }
     log('shorts: now ' + location.pathname + (v ? ', playing ' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) +
@@ -892,16 +907,21 @@
       var items = carouselItems(scroller);
       var at = scroller ? itemOnScreen(items, scroller) : -1;
       var own = itemIndexOf(items, v);
+      var offset = at >= 0 ? Math.round(items[at].getBoundingClientRect().top - scroller.getBoundingClientRect().top) : 0;
       log('back from PiP (' + (round + 1) + '): ' + document.querySelectorAll('video').length + ' video(s), ' +
         (playing ? 'playing' : 'paused') + ' ' + (v.videoWidth || 0) + 'x' + (v.videoHeight || 0) +
         ' at ' + rectText(v.getBoundingClientRect()) + ' in ' + window.innerWidth + 'x' + window.innerHeight +
         ', on screen ' + Math.round(share * 100) + '%' + (cover ? ', covered by ' + describeEl(cover) : '') +
-        (shorts ? ', list item ' + at + ', video in item ' + own : '') +
+        (shorts ? ', list item ' + at + ', video in item ' + own +
+          (scroller ? ', list h ' + scroller.clientHeight + ', item h ' +
+            (at >= 0 ? Math.round(items[at].getBoundingClientRect().height) : 0) + ' off ' + offset : '') : '') +
         ', frames ' + (drawn ? 'yes' : 'NO') + ', opacity ' + getComputedStyle(v).opacity +
         ', visibility ' + getComputedStyle(v).visibility);
       if (!playing) return;
       if (shorts && share < 0.2) {
         repairShortPosition(v, scroller, items, own);
+      } else if (shorts && fixShortLayout(v, scroller, items, at, offset)) {
+        // fixed: the list or the player was left at the size of the PiP window
       } else if (!drawn) {
         redrawVideo(v, round);
       }
@@ -937,8 +957,7 @@
       if (c && c !== v) {
         log('shorts: back from PiP, playing video not in the list, starting the one on screen');
         activeShort = c;
-        commandedPauseAt = Date.now();
-        try { v.pause(); } catch (e) { /* ignore */ }
+        pauseOther(v);
         try {
           var p = c.play();
           if (p && typeof p.catch === 'function') p.catch(function () {});
@@ -948,6 +967,45 @@
         log('shorts: back from PiP, video still not on screen, nothing else to try');
       }
     }, 600);
+  }
+
+  // In PiP the page has the PiP window's proportions (360x640 for a vertical Short, 360x480 for
+  // a 3:4 one), and YouTube sizes its list items and its player to that. Back in the full
+  // window it does not always size them again: the list then rests between two items, or the
+  // player keeps the small height, and a black strip shows above or below the Short.
+  var layoutFixAt = 0;
+
+  function fixShortLayout(v, scroller, items, at, offset) {
+    var h = window.innerHeight || 0;
+    var r = v.getBoundingClientRect();
+    var itemH = at >= 0 ? items[at].getBoundingClientRect().height : 0;
+    // A vertical video is shown cropped to the full height; one at 3:4 or wider has black
+    // bars in YouTube too, that is how such a Short looks.
+    var vertical = v.videoWidth > 0 && v.videoHeight / v.videoWidth > 1.5;
+    var problems = [];
+    if (scroller && at >= 0 && Math.abs(offset) > 2 && Math.abs(offset) < itemH) problems.push('list between items (' + offset + ')');
+    if (scroller && itemH > 0 && Math.abs(itemH - scroller.clientHeight) > 2) {
+      problems.push('item ' + Math.round(itemH) + ' high in a list ' + scroller.clientHeight + ' high');
+    }
+    if (vertical && (r.top > 2 || r.bottom < h - 2)) problems.push('player ' + rectText(r) + ' in ' + window.innerWidth + 'x' + h);
+    if (!problems.length) return false;
+    if (Date.now() - layoutFixAt < 1000) return true;   // the first round already asked
+    layoutFixAt = Date.now();
+    stepAt = Date.now();   // no takeover by another <video> while the list moves
+    log('shorts: back from PiP, black strip likely: ' + problems.join(', ') + '; laying out again');
+    // YouTube sizes its list and player on "resize".
+    try { window.dispatchEvent(new Event('resize')); } catch (e) { /* ignore */ }
+    setTimeout(function () {
+      if (fillOn || !scroller) return;
+      var list = carouselItems(scroller);
+      var i = itemOnScreen(list, scroller);
+      if (i < 0) return;
+      var delta = list[i].getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (Math.abs(delta) <= 2) return;
+      try { scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: 'instant' }); } catch (e) { scroller.scrollTop += delta; }
+      log('shorts: back from PiP, list put back on item ' + i + ' (was ' + Math.round(delta) + ' px off)');
+    }, 300);
+    return true;
   }
 
   // A playing video on screen that shows no new frame: first a new compositing layer, then a
