@@ -83,4 +83,14 @@
     <string name="user_files_edit_css">Править user.css</string>
     <string name="user_files_edit_js">Править user.js</string>
     <string name="user_files_help">Свои стили (user.css) и скрипт (user.js) лежат рядом с фильтрами, в публичном репозитории ytob-rules на GitHub:\n%1$s\n%2$s\n\nКак поправить с телефона:\n1. Нажми «Править user.css» или «Править user.js» ниже. Откроется GitHub (нужно войти в аккаунт).\n2. Измени текст и нажми «Commit changes», потом ещё раз «Commit changes».\n3. Вернись сюда и нажми «Обновить фильтры». CSS применится сразу, JS после перезагрузки страницы (она произойдёт сама). GitHub может отдавать старую копию ещё до 5 минут.\n\nПодсказки и примеры есть прямо в файлах. Правила CSS пиши с !important. Ошибка в user.js не сломает блокировку рекламы: скрипт работает отдельно, а его ошибки видны в журнале (строки «user.js»).\n\nЕсли удалить файл из репозитория, приложение вернётся к встроенному варианту.</string>
+
+    <string name="menu_links_section">Ссылки</string>
+    <string name="menu_links">Открывать ссылки YouTube в Ytob…</string>
+    <string name="menu_links_with_status">%1$s (%2$s)</string>
+    <string name="links_status_on">включено</string>
+    <string name="links_status_partly">включено не для всех адресов</string>
+    <string name="links_status_off">выключено</string>
+    <string name="links_title">Ссылки YouTube в Ytob</string>
+    <string name="links_help">Чтобы ссылки из Telegram, браузера и других приложений открывались здесь, Android нужно разрешить это один раз:\n\n1. Нажмите «Открыть настройки» → «Открывать по умолчанию».\n2. Включите «Открывать поддерживаемые ссылки».\n3. «Добавить ссылку» → отметьте все адреса youtube.com и youtu.be.\n\nЕсли адреса серые и заняты, сначала у приложения YouTube в том же разделе выключите «Открывать поддерживаемые ссылки».\n\nВ Telegram ещё выключите встроенный браузер (Настройки → Настройки чатов), иначе он открывает ссылки сам.\n\nМожно и без этого: «Поделиться» ссылкой → Ytob.</string>
+    <string name="links_open_settings">Открыть настройки</string>
 </resources>

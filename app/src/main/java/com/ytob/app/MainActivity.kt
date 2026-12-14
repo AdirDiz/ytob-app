@@ -262,20 +262,26 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         }
     }
 
+    /** A YouTube link from another app (Telegram, a browser, "Share") while the app is open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        urlFromIntent(intent)?.let { webView.loadUrl(it) }
+        val url = urlFromIntent(intent) ?: return
+        if (customView != null) leaveFullscreen()
+        // A video link replaces the mini player's video (see onUrlChanged); any other page
+        // opens behind it, like a tap in the feed.
+        webView.loadUrl(url)
     }
 
     private fun urlFromIntent(intent: Intent?): String? {
         intent ?: return null
-        return when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data?.let { uri ->
-                UrlPolicy.fromYouTubeScheme(uri) ?: uri.takeIf { UrlPolicy.isYouTube(it) }?.toString()
-            }
+        val url = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.let { UrlPolicy.normalizeIncoming(it) }
             Intent.ACTION_SEND -> UrlPolicy.extractYouTubeUrl(intent.getStringExtra(Intent.EXTRA_TEXT))
+                ?.let { UrlPolicy.normalizeIncoming(Uri.parse(it)) }
             else -> null
         }
+        if (url != null) hub.log("app: link from another app: $url")
+        return url
     }
 
     // region Playback state, settings
@@ -717,6 +723,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         hub.log("app: resumed")
         pipEntering = false
         allWebViews().forEach { it.onResume() }
+        appMenu.refreshLinks()
     }
 
     override fun onPause() {

@@ -24,6 +24,7 @@ import com.ytob.app.extras.SegmentCategory
 import com.ytob.app.media.PlaybackSettings
 import com.ytob.app.style.StyleFeature
 import com.ytob.app.style.UserFiles
+import com.ytob.app.web.LinkHandling
 import android.net.Uri
 import java.text.DateFormat
 import java.util.Date
@@ -57,9 +58,13 @@ class AppMenu(
     private var dialog: AlertDialog? = null
     private lateinit var statusText: TextView
     private lateinit var updateButton: Button
+    private lateinit var linksButton: Button
 
     fun show() {
-        if (dialog?.isShowing == true) return
+        if (dialog?.isShowing == true) {
+            refreshLinks()
+            return
+        }
         // The menu is taller than many screens: it scrolls, so the last items (log, reload) stay reachable.
         val content = ScrollView(context).apply {
             isFillViewport = true
@@ -151,6 +156,11 @@ class AppMenu(
             refreshStatus()
         }, matchWidth())
         root.addView(actionButton(R.string.menu_user_files_help) { showUserFilesHelp() }, matchWidth())
+
+        root.addView(sectionTitle(R.string.menu_links_section))
+        linksButton = actionButton(R.string.menu_links) { showLinksHelp() }
+        refreshLinks()
+        root.addView(linksButton, matchWidth())
 
         updateButton = actionButton(R.string.menu_update_rules) { updateRules() }
         root.addView(updateButton, matchWidth())
@@ -248,6 +258,31 @@ class AppMenu(
     )
 
     /** How to edit user.css and user.js from the phone, with links to their editors on GitHub. */
+    /** Links status on the menu button: the user may come back from the system settings. */
+    fun refreshLinks() {
+        if (!::linksButton.isInitialized) return
+        val status = when (LinkHandling.status(context)) {
+            LinkHandling.Status.ON -> R.string.links_status_on
+            LinkHandling.Status.PARTLY -> R.string.links_status_partly
+            LinkHandling.Status.OFF -> R.string.links_status_off
+            LinkHandling.Status.UNKNOWN -> null
+        }
+        linksButton.text = if (status == null) {
+            context.getString(R.string.menu_links)
+        } else {
+            context.getString(R.string.menu_links_with_status, context.getString(R.string.menu_links), context.getString(status))
+        }
+    }
+
+    private fun showLinksHelp() {
+        AlertDialog.Builder(context)
+            .setTitle(R.string.links_title)
+            .setMessage(R.string.links_help)
+            .setPositiveButton(R.string.links_open_settings) { _, _ -> LinkHandling.openSettings(context) }
+            .setNegativeButton(R.string.menu_close, null)
+            .show()
+    }
+
     private fun showUserFilesHelp() {
         val source = adBlocker.sources().first()
         val cssUrl = style.fileUrl(source, UserFiles.Kind.CSS).orEmpty()
