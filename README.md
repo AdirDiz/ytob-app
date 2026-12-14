@@ -48,6 +48,14 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
 - PiP: "Home" while a video plays opens a small window (`setAutoEnterEnabled` on Android 12+,
   `onUserLeaveHint` on Android 11); the page switches to fill mode; PiP buttons: rewind, play/pause, forward.
   Closing the PiP window pauses the video.
+- Blocked pauses: while the user cannot reach YouTube's controls (background, PiP, mini player), a `pause()`
+  the app did not ask for is ignored, but only on a video that really plays. YouTube repeats such a pause (on a
+  video opened from liked videos in PiP, about four times a second for minutes); the log gets one line with a
+  deeper stack and YouTube's player state per burst, then a count. Back on screen (PiP closed, app shown),
+  if YouTube's player still says "paused" while the video plays, it is told the video plays
+  (`syncAfterBlockedPauses`), so its buttons and the next page do not act on the wrong state.
+- Stall watch: while the app is on screen, a 1 s page timer that comes more than 2 s late logs
+  `page was stuck for N s`, so a hang shows in the log with what happened before it.
 - Mini player: m.youtube.com has no mini player of its own (leaving the watch page ends the video), so
   "Back" from a playing video shrinks its WebView to a corner (fill mode) and opens the previous page in a
   second WebView. Tap the mini player to return to the video, ✕ to close it; opening another video closes it.
