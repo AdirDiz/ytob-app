@@ -60,6 +60,48 @@ object UrlPolicy {
         }
     }
 
+    private val videoId = Regex("""^[A-Za-z0-9_-]{6,}$""")
+
+    /**
+     * A YouTube link from another app, rewritten to the m.youtube.com page the WebView shows,
+     * so it opens without the youtu.be → www → m redirects:
+     * youtu.be/ID → /watch?v=ID, /embed/ID → /watch?v=ID, youtube.com and www → m.youtube.com.
+     * /watch, /shorts, /live, /playlist, channels and the rest keep their path and query.
+     * Returns null for links that are not YouTube.
+     */
+    fun normalizeIncoming(uri: Uri): String? {
+        fromYouTubeScheme(uri)?.let { return it }
+        if (!isYouTube(uri)) return null
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "https" && scheme != "http") return null
+        val host = uri.host!!.lowercase()
+        // music.youtube.com, studio.youtube.com and the like are other sites: open them as they are.
+        if (host != "youtu.be" && host != "youtube.com" && host != "www.youtube.com" && host != "m.youtube.com") {
+            return uri.buildUpon().scheme("https").build().toString()
+        }
+        val segments = uri.pathSegments.orEmpty()
+        val builder = Uri.Builder().scheme("https").authority("m.youtube.com")
+        val id = when {
+            host == "youtu.be" -> segments.firstOrNull()
+            segments.size >= 2 && segments[0] == "embed" -> segments[1]
+            else -> null
+        }
+        if (id != null && videoId.matches(id)) {
+            builder.path("/watch").appendQueryParameter("v", id)
+            // Keep t=, list= and the like; "si" is only YouTube's share tracking.
+            for (name in uri.queryParameterNames) {
+                if (name == "v" || name == "si" || name == "feature") continue
+                uri.getQueryParameters(name).forEach { builder.appendQueryParameter(name, it) }
+            }
+            return builder.build().toString()
+        }
+        if (host == "youtu.be") return HOME_URL
+        return builder.encodedPath(uri.encodedPath ?: "/")
+            .encodedQuery(uri.encodedQuery)
+            .encodedFragment(uri.encodedFragment)
+            .build().toString()
+    }
+
     /** Finds a YouTube URL inside shared text (e.g. "Check this https://youtu.be/xyz"). */
     fun extractYouTubeUrl(text: String?): String? {
         if (text.isNullOrBlank()) return null

@@ -44,6 +44,15 @@
                 <data android:host="youtu.be" />
             </intent-filter>
 
+            <!-- vnd.youtube:ID and youtube://… links that some apps use for videos. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vnd.youtube" />
+                <data android:scheme="youtube" />
+            </intent-filter>
+
             <!-- "Share" a YouTube link to this app. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
