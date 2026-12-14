@@ -26,7 +26,7 @@
 
   function log(text) {
     if (!isTop) return;
-    text = String(text).slice(0, 400);
+    text = String(text).slice(0, 900);
     if (text === lastLog) {
       lastLogRepeats++;
       return;
@@ -37,10 +37,10 @@
     post({ type: 'log', msg: text });
   }
 
-  function callerStack() {
+  function callerStack(depth) {
     var stack = '';
     try { stack = new Error().stack || ''; } catch (e) { /* ignore */ }
-    return stack.split('\n').slice(2, 5).map(function (line) {
+    return stack.split('\n').slice(2, 2 + (depth || 3)).map(function (line) {
       return line.trim().replace(/^at /, '').replace(/https:\/\/[^/]+/g, '').slice(0, 90);
     }).join(' < ');
   }
@@ -120,15 +120,45 @@
 
   function shouldBlockPause(media) {
     if (!spoof || !(media instanceof HTMLVideoElement) || media.ended) return false;
+    // A paused video stays paused anyway: blocking would only leave YouTube's player sure it
+    // asked for a pause that never happened.
+    if (media.paused) return false;
     if (Date.now() - commandedPauseAt < 1500) return false;
     // In these states YouTube's own buttons cannot be tapped (the app is hidden, the page
     // has no focus, or only the video is shown), so the pause did not come from the user.
     return userCannotReachPlayer();
   }
 
+  // YouTube does not give up on a blocked pause: on a video opened from a list (liked videos,
+  // a playlist) in PiP it asked about four times a second for minutes. Each blocked pause
+  // leaves YouTube's player in the state "paused" while the video plays; back on screen its
+  // buttons and the list then act on the wrong state. They are counted, and the state is put
+  // right when the user can reach the player again (syncAfterBlockedPauses).
+  var blockedPauses = 0;
+  var blockedBurst = 0;
+  var lastBlockedAt = 0;
+
+  function playerStateText() {
+    var api = playerApi();
+    var s = -9;
+    try { if (api && typeof api.getPlayerState === 'function') s = api.getPlayerState(); } catch (e) { /* ignore */ }
+    return { '-1': 'unstarted', '0': 'ended', '1': 'playing', '2': 'paused', '3': 'buffering', '5': 'cued' }[s] || 'unknown';
+  }
+
   var pauseHook = function pause() {
     if (shouldBlockPause(this)) {
-      log('blocked pause() from ' + callerStack());
+      var now = Date.now();
+      blockedPauses++;
+      if (now - lastBlockedAt > 3000) {
+        // The first one of a burst: where it comes from (deeper than usual) and what YouTube's
+        // player thinks, once. The repeats are counted by log() without a new stack each time.
+        blockedBurst = 0;
+        log('blocked pause() from ' + callerStack(8) + '; player ' + playerStateText() +
+          ', page ' + (location.pathname + location.search).slice(0, 60));
+      }
+      blockedBurst++;
+      lastBlockedAt = now;
+      if (blockedBurst > 1) log('blocked pause() again');
       return undefined;
     }
     lastPauseCallAt = Date.now();
@@ -137,6 +167,28 @@
   };
   STEALTH.disguise(pauseHook, nativePause);
   HTMLMediaElement.prototype.pause = pauseHook;
+
+  // The user can reach the player again (back from PiP, app on screen). If YouTube's pauses
+  // were blocked meanwhile, its player may still think the video is paused while it plays:
+  // it is told the video plays, so its own buttons and the next page start from the truth.
+  function syncAfterBlockedPauses(why) {
+    if (!blockedPauses) return;
+    var count = blockedPauses;
+    blockedPauses = 0;
+    lastBlockedAt = 0;
+    var v = findVideo();
+    if (!v || v.paused || v.ended) return;
+    var state = playerStateText();
+    log(why + ': ' + count + ' blocked pause(s) before, video plays, player ' + state);
+    if (state !== 'paused') return;
+    var api = playerApi();
+    try {
+      if (api) {
+        api.playVideo();
+        log('player told the video plays');
+      }
+    } catch (e) { /* ignore */ }
+  }
 
   // Ytob itself stops a Short that is no longer the current one. That pause goes straight to
   // the element: it must not open a window in which YouTube's own pause() calls get through
@@ -331,6 +383,16 @@
 
   // Title, page and artwork changes without a media event (YouTube is a single-page app).
   setInterval(function () { send(false); }, 1500);
+
+  // Stall watch: a page that hangs runs no timers. When the app is on screen and a 1 s timer
+  // comes much too late, the page was stuck that long; the log then shows what came before.
+  var lastTick = Date.now();
+  setInterval(function () {
+    var now = Date.now();
+    var late = now - lastTick - 1000;
+    lastTick = now;
+    if (!inBackground && late > 2000) log('page was stuck for ' + (Math.round(late / 100) / 10) + ' s');
+  }, 1000);
 
   // While the app is in the background, a pause that did not come from the user (the app's
   // controls) is YouTube stopping the video because it thinks the page is hidden: resume it.
@@ -840,7 +902,9 @@
     clearLeaveTimers();
     [500, 1600].forEach(function (delay, n) {
       leaveTimers.push(setTimeout(function () {
-        if (!fillOn) checkAfterLeave(n);
+        if (fillOn) return;
+        if (n === 0 && !userCannotReachPlayer()) syncAfterBlockedPauses('back from PiP');
+        checkAfterLeave(n);
       }, delay));
     });
   }
@@ -1074,7 +1138,16 @@
     command: command,
     setBackground: function (on) { spoof = !!on; log('background mode ' + spoof); },
     setMini: function (on) { miniEnabled = !!on; },
-    setForeground: function (foreground) { inBackground = !foreground; log('app ' + (foreground ? 'on screen' : 'hidden')); },
+    setForeground: function (foreground) {
+      inBackground = !foreground;
+      lastTick = Date.now();   // timers stop while the app is hidden: not a stall
+      log('app ' + (foreground ? 'on screen' : 'hidden'));
+      if (foreground) {
+        setTimeout(function () {
+          if (!userCannotReachPlayer()) syncAfterBlockedPauses('app on screen');
+        }, 500);
+      }
+    },
     fill: function (on) {
       if (on) { clearLeaveTimers(); setFill(true); } else leaveFill();
     },
