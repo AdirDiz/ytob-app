@@ -35,6 +35,36 @@ var YTOB_EXTRAS = (function () {
     post({ type: 'log', msg: String(text).slice(0, 400) });
   }
 
+  // A request failed (no network, server error): the module asks again a little later, and at
+  // once when the network is back. Forgotten when another video opens.
+  var RETRY_MS = [5000, 15000, 30000, 60000, 120000, 300000];
+  var retries = {};   // type -> { n, timer, fn }
+
+  function runRetry(type) {
+    var r = retries[type];
+    if (!r || !r.fn) return;
+    var fn = r.fn;
+    clearTimeout(r.timer);
+    r.fn = null;
+    fn();
+  }
+
+  function retryLater(type, fn) {
+    var r = retries[type] || (retries[type] = { n: 0, timer: 0, fn: null });
+    clearTimeout(r.timer);
+    r.fn = fn;
+    r.timer = setTimeout(function () { runRetry(type); }, RETRY_MS[Math.min(r.n++, RETRY_MS.length - 1)]);
+  }
+
+  function clearRetries() {
+    for (var type in retries) clearTimeout(retries[type].timer);
+    retries = {};
+  }
+
+  window.addEventListener('online', function () {
+    setTimeout(function () { Object.keys(retries).forEach(runRetry); }, 1000);
+  });
+
   function videoIdFromLocation() {
     var path = location.pathname;
     var m;
@@ -51,6 +81,7 @@ var YTOB_EXTRAS = (function () {
     if (id === currentId) return;
     var previous = currentId;
     currentId = id;
+    clearRetries();
     if (id) log('video ' + id + (previous ? ' (was ' + previous + ')' : ''));
     for (var i = 0; i < videoListeners.length; i++) {
       try { videoListeners[i](id, previous); } catch (e) { console.warn('[ytob] extras listener failed', e); }
@@ -84,6 +115,7 @@ var YTOB_EXTRAS = (function () {
     post: post,
     log: log,
     query: query,
+    retryLater: retryLater,
     findVideo: findVideo,
     isAdShowing: isAdShowing,
     videoId: function () { return currentId; },

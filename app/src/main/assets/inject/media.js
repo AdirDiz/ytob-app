@@ -414,12 +414,36 @@
     resumeTimes = resumeTimes.filter(function (t) { return now - t < 60000; });
     if (resumeTimes.length >= 8) { log('auto-resume limit reached'); return; }
     resumeTimes.push(now);
+    if (!bySite) {
+      // Nobody called pause(): Android may have given the sound to a call or another app.
+      // The app looks once the other one had time to start (see resumeAnswer). A Short also
+      // stops like this when YouTube moves its element, so it waits less.
+      resumeCandidate = video;
+      setTimeout(function () {
+        if (resumeCandidate === video && video.paused && !video.ended) post({ type: 'resumeCheck' });
+      }, pageKind() === 'shorts' ? 600 : 1500);
+      return;
+    }
     setTimeout(function () {
       if (video.paused && !video.ended && Date.now() - commandedPauseAt >= 2000) {
         log('auto-resume');
         doPlay(video);
       }
     }, 250);
+  }
+
+  var resumeCandidate = null;
+
+  // The app's answer to "resumeCheck": [busy] says who uses the sound now ('' = nobody).
+  // After a short interruption Chromium goes on playing by itself.
+  function resumeAnswer(busy) {
+    var video = resumeCandidate;
+    resumeCandidate = null;
+    if (!video || !video.paused || video.ended || video !== findVideo()) return;
+    if (Date.now() - commandedPauseAt < 2000 || !userCannotReachPlayer()) return;
+    if (busy) { log('stays paused, sound is used by: ' + busy); return; }
+    log('auto-resume');
+    doPlay(video);
   }
 
   function doPlay(video) {
@@ -1125,6 +1149,8 @@
     var url;
     try { url = new URL(href, location.href); } catch (err) { return; }
     if (!/(^|\.)youtube\.com$/.test(url.hostname) || isPlayerPath(url.pathname)) return;
+    // A link out of YouTube: the app opens it in the browser, the video page stays.
+    if (url.pathname === '/redirect') return;
     if (url.pathname === location.pathname && url.search === location.search) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1136,6 +1162,7 @@
 
   var api = {
     command: command,
+    resumeAnswer: resumeAnswer,
     setBackground: function (on) { spoof = !!on; log('background mode ' + spoof); },
     setMini: function (on) { miniEnabled = !!on; },
     setForeground: function (foreground) {

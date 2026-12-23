@@ -75,7 +75,8 @@
   X.onMessage('segments', function (msg) {
     if (msg.id !== X.videoId()) return;
     if (msg.error) {
-      requestedFor = '';    // ask again on the next video change or setting change
+      requestedFor = '';
+      X.retryLater('segments', request);
       return;
     }
     segments = (msg.segments || []).filter(function (s) {

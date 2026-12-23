@@ -68,6 +68,7 @@
     if (msg.id !== X.videoId()) return;
     if (msg.error || typeof msg.dislikes !== 'number') {
       requestedFor = '';
+      X.retryLater('votes', request);
       return;
     }
     votes = { id: msg.id, likes: typeof msg.likes === 'number' ? msg.likes : -1, dislikes: msg.dislikes };

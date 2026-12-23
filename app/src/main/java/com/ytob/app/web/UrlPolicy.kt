@@ -9,6 +9,15 @@ object UrlPolicy {
 
     private val googleHost = Regex("""(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$""")
 
+    /** Google services with their own apps. The rest of google.* stays inside: sign-in uses many hosts. */
+    private val googleApps = setOf(
+        "play", "maps", "docs", "drive", "sheets", "slides", "forms", "sites", "mail", "calendar",
+        "photos", "meet", "chat", "news", "translate", "keep",
+    )
+
+    internal fun isGoogleApp(host: String, path: String): Boolean =
+        host.substringBefore('.') in googleApps || path == "/maps" || path.startsWith("/maps/")
+
     private val inAppSuffixes = listOf(
         "youtube.com",
         "youtu.be",
@@ -27,7 +36,7 @@ object UrlPolicy {
         val scheme = uri.scheme?.lowercase() ?: return false
         if (scheme != "https" && scheme != "http") return false
         val host = uri.host?.lowercase() ?: return false
-        if (googleHost.containsMatchIn(host)) return true
+        if (googleHost.containsMatchIn(host)) return !isGoogleApp(host, uri.path.orEmpty())
         return inAppSuffixes.any { host == it || host.endsWith(".$it") }
     }
 
@@ -47,17 +56,39 @@ object UrlPolicy {
 
     /** Converts youtube:// and vnd.youtube: links into a normal watch URL, or returns null. */
     fun fromYouTubeScheme(uri: Uri): String? {
-        return when (uri.scheme?.lowercase()) {
-            "vnd.youtube" -> {
-                val id = uri.schemeSpecificPart?.substringBefore('?')?.trim('/')
-                if (id.isNullOrEmpty()) HOME_URL else "https://m.youtube.com/watch?v=$id"
-            }
-            "youtube" -> {
-                val rest = uri.toString().substringAfter("://", "")
-                "https://m.youtube.com/$rest"
-            }
-            else -> null
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "vnd.youtube" && scheme != "youtube") return null
+        return fromAppLink(uri.toString().substringAfter(':'), bareId = scheme == "vnd.youtube")
+    }
+
+    private val youTubeHostPrefix = Regex("""^(?:www\.|m\.)?youtube\.com(?=[/?#]|$)""", RegexOption.IGNORE_CASE)
+    private val shortHostPrefix = Regex("""^youtu\.be/""", RegexOption.IGNORE_CASE)
+
+    /**
+     * What follows the scheme in an app link: a page with or without its host
+     * ("//www.youtube.com/watch?v=ID", "//watch?v=ID"), or, with [bareId], only the video id
+     * ("ID?t=30").
+     */
+    internal fun fromAppLink(afterScheme: String, bareId: Boolean): String {
+        val rest = afterScheme.trimStart('/')
+        val host = youTubeHostPrefix.find(rest)
+        if (host != null) return HOME_URL + rest.substring(host.range.last + 1).trimStart('/')
+        val short = shortHostPrefix.find(rest)
+        val target = if (short != null) rest.substring(short.range.last + 1) else rest
+        val id = target.substringBefore('?').substringBefore('#').trim('/')
+        if ((bareId || short != null) && id != "watch" && videoId.matches(id)) {
+            val query = target.substringBefore('#').substringAfter('?', "")
+            return HOME_URL + "watch?v=" + id + if (query.isEmpty()) "" else "&$query"
         }
+        return HOME_URL + target
+    }
+
+    /** Where a youtube.com/redirect?q=… link (links in descriptions and comments) really leads. */
+    fun redirectTarget(uri: Uri): Uri? {
+        if (!isYouTube(uri) || uri.path != "/redirect") return null
+        val target = uri.getQueryParameter("q")?.let { Uri.parse(it) } ?: return null
+        val scheme = target.scheme?.lowercase()
+        return target.takeIf { (scheme == "https" || scheme == "http") && !it.host.isNullOrEmpty() }
     }
 
     private val videoId = Regex("""^[A-Za-z0-9_-]{6,}$""")

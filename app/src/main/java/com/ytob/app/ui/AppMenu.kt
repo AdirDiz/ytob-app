@@ -18,6 +18,7 @@ import android.widget.ScrollView
 import com.ytob.app.BuildConfig
 import com.ytob.app.R
 import com.ytob.app.adblock.AdBlocker
+import com.ytob.app.adblock.AppUpdate
 import com.ytob.app.adblock.RulesRepository
 import com.ytob.app.extras.ExtrasSettings
 import com.ytob.app.extras.SegmentCategory
@@ -91,6 +92,14 @@ class AppMenu(
         }
         root.addView(statusText)
         refreshStatus()
+
+        adBlocker.newApp?.let { app ->
+            root.addView(Button(context).apply {
+                text = context.getString(R.string.menu_new_app, app.version)
+                isAllCaps = false
+                setOnClickListener { openUrl(AppUpdate.DOWNLOAD_URL) }
+            }, matchWidth())
+        }
 
         val toggle = SwitchCompat(context).apply {
             setText(R.string.menu_adblock_switch)

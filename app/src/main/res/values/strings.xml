@@ -24,6 +24,8 @@
     <string name="rules_updated">Фильтры обновлены до версии %1$d</string>
     <string name="rules_latest">Фильтры уже свежие (версия %1$d)</string>
     <string name="rules_failed">Не удалось обновить фильтры: %1$s</string>
+    <string name="new_app">Вышла новая версия Ytob %1$s. Скачать можно в меню.</string>
+    <string name="menu_new_app">Скачать Ytob %1$s</string>
     <string name="adblock_on">Блокировка рекламы включена</string>
     <string name="adblock_off">Блокировка рекламы выключена</string>
 

@@ -13,6 +13,8 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Rational
 import android.view.Gravity
 import android.view.View
@@ -92,6 +94,11 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     /** enterPictureInPictureMode was called and the window has not switched yet. */
     private var pipEntering = false
     private var lastPipKey = ""
+
+    /** The app is hidden with a paused video, and its pages were put to sleep. */
+    private var asleep = false
+    private val sleepHandler = Handler(Looper.getMainLooper())
+    private val sleepTask = Runnable { sleepPages() }
 
     /** Page width outside PiP; in PiP the video page keeps this width and is scaled down. */
     private var normalPageWidth = 0
@@ -190,6 +197,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
         hub.addListener(onMediaChanged)
         hub.onLeaveVideo = ::onLeaveVideo
+        hub.onWakePage = ::wakePages
         hub.attach(webView)
 
         val restored = savedInstanceState?.let { webView.restoreState(it) } != null
@@ -220,12 +228,50 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
      */
     private fun keepPageVisible(view: WebView): Boolean {
         if (isInPictureInPictureMode || pipEntering) return true
+        if (asleep) return false
         return hub.settings.background && hub.isSource(view) && hub.state.hasMedia
     }
 
     private fun refreshPageVisibility() {
         allWebViews().forEach { (it as? YtWebView)?.refreshVisibility() }
     }
+
+    // region Sleep: app hidden, video paused
+
+    /**
+     * A paused video needs no running page. After [SLEEP_AFTER_MS] (long enough for YouTube to
+     * start the next video) the pages count as hidden; "play" in the notification wakes them.
+     */
+    private fun updateSleep() {
+        sleepHandler.removeCallbacks(sleepTask)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || hub.state.playing) {
+            wakePages()
+        } else if (!asleep) {
+            sleepHandler.postDelayed(sleepTask, SLEEP_AFTER_MS)
+        }
+    }
+
+    private fun sleepPages() {
+        if (asleep || isInPictureInPictureMode || hub.state.playing) return
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        asleep = true
+        hub.log("app: paused video, page put to sleep")
+        refreshPageVisibility()
+        allWebViews().forEach { it.onPause() }
+    }
+
+    private fun wakePages() {
+        if (!asleep) return
+        asleep = false
+        hub.log("app: page woken up")
+        allWebViews().forEach { it.onResume() }
+        refreshPageVisibility()
+        // "Play" may not come through: sleep again then.
+        sleepHandler.removeCallbacks(sleepTask)
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) sleepHandler.postDelayed(sleepTask, SLEEP_AFTER_MS)
+    }
+
+    // endregion
 
     private fun destroyWebView(view: WebView) {
         if (hub.isSource(view)) hub.attach(null)
@@ -290,6 +336,8 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         val s = hub.state
         miniOverlay?.setPlaying(s.playing)
         updatePipParams()
+        if (customView != null) requestedOrientation = fullscreenOrientation()
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) updateSleep()
         // A video that is played from the notification while the app is hidden needs the
         // page to count as visible again.
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) refreshPageVisibility()
@@ -643,13 +691,23 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         webView.visibility = View.INVISIBLE
         menuButton.visibility = View.GONE
 
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        requestedOrientation = fullscreenOrientation()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
         ViewCompat.requestApplyInsets(root)
+    }
+
+    /** Vertical videos stay upright; a video of unknown size keeps what is set, landscape at first. */
+    private fun fullscreenOrientation(): Int {
+        val s = hub.state
+        return when {
+            s.width > 0 && s.height > s.width -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            s.width <= 0 && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> requestedOrientation
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
     }
 
     override fun exitFullscreen() {
@@ -716,6 +774,12 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         super.onStart()
         hub.log("app: on screen")
         allWebViews().forEach { MediaJs.setForeground(it, true) }
+        wakePages()
+        sleepHandler.removeCallbacks(sleepTask)
+        adBlocker.checkDaily(
+            onRules = { allWebViews().forEach { features.installScripts(it) } },
+            onNewApp = { Toast.makeText(this, getString(R.string.new_app, it.version), Toast.LENGTH_LONG).show() },
+        )
     }
 
     override fun onResume() {
@@ -746,11 +810,14 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         if (!isInPictureInPictureMode) {
             allWebViews().forEach { MediaJs.setForeground(it, false) }
         }
+        updateSleep()
     }
 
     override fun onDestroy() {
         hub.removeListener(onMediaChanged)
         hub.onLeaveVideo = null
+        hub.onWakePage = null
+        sleepHandler.removeCallbacks(sleepTask)
         adBlocker.removeListener(onAdBlockChanged)
         fileCallback?.onReceiveValue(null)
         fileCallback = null
@@ -770,5 +837,6 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     private companion object {
         const val MAX_PIP_RATIO = 2.39
+        const val SLEEP_AFTER_MS = 60_000L
     }
 }
