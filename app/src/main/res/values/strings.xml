@@ -68,6 +68,7 @@
     <string name="categories_title">Что проматывать</string>
     <string name="menu_style_section">Вид</string>
     <string name="menu_compact_switch">Компактные шторки, меню и комментарии</string>
+    <string name="menu_comments_switch">Удобные комментарии: иконки и гифки</string>
     <string name="menu_shorts_switch">Скрыть Shorts</string>
     <string name="menu_clutter_switch">Скрыть промо и лишние блоки</string>
     <string name="menu_user_files_switch">Свой CSS и JS (user.css, user.js)</string>

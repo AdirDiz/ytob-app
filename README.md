@@ -102,6 +102,17 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
     marked `data-ytob-sheet` and becomes a floating card with 8px margins, 16px corners and at most 560px
     wide; its rows are 44px with 14px text. Comments, the description and the panel title get smaller text,
     avatars and spacing. The comments/description panels are only made compact, not floating.
+  - "Удобные комментарии: иконки и гифки" (on by default), two more modules:
+    - `assets/inject/comments.js`: on m.youtube.com a tap anywhere on a comment, icons included, opens one
+      menu. Here the comment icon opens and closes the replies (YouTube's "N replies" / "hide replies" buttons
+      are hidden, "more replies" of a long branch stays; without replies it starts a reply), like and dislike
+      work from their icons, and the menu is behind the three dots. A like presses the item of the comment's own
+      menu, opened unseen; if the item is not found by its label (`commentLikeWords`, `commentDislikeWords` in
+      `layout.js`), the menu becomes visible. A comment whose parts are not found keeps YouTube's behaviour.
+      Log lines: `comments:`.
+    - `assets/inject/gifs.js`: the mobile site gets no address for GIFs in comments, only a "not supported"
+      sentence. When such a comment comes near the screen, the same comment is requested from YouTube as the
+      desktop site does and the picture replaces the sentence. Log lines: `gifs:`.
   - "Скрыть Shorts" (off by default): Shorts shelves, single Shorts in lists, the bottom-bar button and the
     channel tab.
   - "Скрыть промо и лишние блоки" (on by default): Premium offers, surveys, info panels, merch, tickets…
