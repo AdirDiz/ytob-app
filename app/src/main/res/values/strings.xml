@@ -2,6 +2,12 @@
 <resources>
     <string name="app_name">Ytob</string>
     <string name="no_app_for_link">Нет приложения, чтобы открыть эту ссылку</string>
+    <string name="load_slow">Страница загружается дольше обычного</string>
+    <string name="load_slow_offline">Нет подключения к интернету</string>
+    <string name="load_failed">Не удалось открыть YouTube. Попробую ещё раз сам, как только получится.</string>
+    <string name="load_frozen">Страница не отвечает</string>
+    <string name="load_retry">Повторить</string>
+    <string name="load_restart">Перезапустить</string>
     <string name="webview_crashed">WebView перезапущен</string>
 
     <string name="menu_button">Меню Ytob</string>
