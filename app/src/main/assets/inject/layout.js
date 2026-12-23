@@ -105,8 +105,8 @@ var YT_LAYOUT = (function () {
     commentLikeWords: ['нравится', 'подобається', '\\blike\\b', '\\bunlike\\b'],
     commentDislikeWords: ['не нравится', 'не подобається', 'dislike'],
     commentReplyWords: ['^ответить', '^відповісти', '^reply'],
-    commentReadMoreWords: ['ещё$', 'еще$', '^читать', '^показать', '^развернуть', '^свернуть',
-      'докладніше', 'більше$', '^згорнути', 'more$', '^show less'],
+    commentReadMoreWords: ['^[.…\\s]*(ещё|еще|більше)$', '^[.…\\s]*(читать|читати|показать|показати|развернуть|розгорнути)',
+      '^(свернуть|згорнути)', '^докладніше', '^[.…\\s]*(read |show |see )?(more|less)$'],
     // Title bar of the comments / description panel.
     panelTitle: [
       'ytm-engagement-panel-title-header-renderer .engagement-panel-section-list-header-title',

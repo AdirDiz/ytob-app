@@ -135,7 +135,11 @@ process hang or end), and the log starts with the WebView version.
       work from their icons, and the menu is behind the three dots. A like presses the item of the comment's own
       menu, opened unseen; if the item is not found by its label (`commentLikeWords`, `commentDislikeWords` in
       `layout.js`), the menu becomes visible. A comment whose parts are not found keeps YouTube's behaviour.
-      Log lines: `comments:`.
+      The icons are 24px in 36px pills in a 48px row, the comment icon with a label ("Ответы 12", "Ответить").
+      YouTube's menu has its own history entry (`#bottom-sheet`) and closes with `history.back()`: the menu gets
+      350 ms to settle before its item is pressed, and an extra "back" while it is used unseen is stopped, because
+      it would leave the video. A long comment opens with "read more" or a tap on its text; if YouTube does not
+      open it, its text is unfolded here. Log lines: `comments:`.
     - `assets/inject/gifs.js`: the mobile site gets no address for GIFs in comments, only a "not supported"
       sentence. When such a comment comes near the screen, the same comment is requested from YouTube as the
       desktop site does and the picture replaces the sentence. Log lines: `gifs:`.
