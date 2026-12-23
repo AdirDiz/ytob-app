@@ -16,6 +16,14 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
 - `web/` holds WebView settings, the User-Agent fix for Google sign-in, URL routing and the WebView clients.
 - `feature/` is the extension point for later stages: each feature implements `WebFeature` and is added in `FeatureRegistry.createDefault()`.
 
+## Page that does not load
+
+`web/PageWatch` watches the main WebView from `loadUrl` until the page shows text or a picture; `ui/LoadPanel` is the
+card with "Повторить" and "Перезапустить" (new WebView). Nothing after 6 s: the card shows, the load goes on. No page
+after 15 s: asked for again, then once more in a new WebView. A failed load is retried after 3, 10 and 30 s and when
+the network returns. Every step is a `load:` line in the log (address without its query, network, error, WebView
+process hang or end), and the log starts with the WebView version.
+
 ## Ad blocking (Stage 2)
 
 - `inject/ScriptInjector` adds the scripts from `assets/inject/` to every YouTube page at document start
@@ -54,6 +62,10 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   deeper stack and YouTube's player state per burst, then a count. Back on screen (PiP closed, app shown),
   if YouTube's player still says "paused" while the video plays, it is told the video plays
   (`syncAfterBlockedPauses`), so its buttons and the next page do not act on the wrong state.
+- Controls after a return (`settlePlayer`): the window often gets its focus up to a second after PiP ends, so the
+  page waits for it (the sync above used to be skipped then, and YouTube's controls stayed on screen, dead). If the
+  player still says "paused" or "buffering" over a moving video, a very short real pause and play brings it back in
+  step; controls that stay on screen 4.5 s without a touch are closed. Watch pages only, playing video only.
 - Stall watch: while the app is on screen, a 1 s page timer that comes more than 2 s late logs
   `page was stuck for N s`, so a hang shows in the log with what happened before it.
 - Mini player: m.youtube.com has no mini player of its own (leaving the watch page ends the video), so

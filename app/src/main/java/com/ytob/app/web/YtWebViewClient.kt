@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -23,8 +24,9 @@ import java.net.URISyntaxException
 class YtWebViewClient(
     private val context: Context,
     private val features: FeatureRegistry,
-    private val onRenderProcessGone: (WebView) -> Unit,
+    private val onRenderProcessGone: (WebView, Boolean) -> Unit,
     private val onUrlChanged: (WebView, String) -> Unit,
+    private val watch: PageWatch,
 ) : WebViewClient() {
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -54,7 +56,28 @@ class YtWebViewClient(
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
+        watch.onPageStarted(view, url)
         features.onPageStarted(view, url)
+    }
+
+    override fun onPageCommitVisible(view: WebView, url: String) {
+        super.onPageCommitVisible(view, url)
+        watch.onPageCommitted(view)
+    }
+
+    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+        super.onReceivedError(view, request, error)
+        if (request.isForMainFrame) {
+            watch.onError(
+                view, request.url.toString(), "${error.errorCode} ${error.description}",
+                canRepeat = request.method.equals("GET", ignoreCase = true),
+            )
+        }
+    }
+
+    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+        super.onReceivedHttpError(view, request, response)
+        if (request.isForMainFrame) watch.onHttpError(view, response.statusCode)
     }
 
     override fun onPageFinished(view: WebView, url: String) {
@@ -66,6 +89,7 @@ class YtWebViewClient(
     /** Also called for YouTube's in-page navigations (history.pushState). */
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
         super.doUpdateVisitedHistory(view, url, isReload)
+        watch.onUrlChanged(view, url)
         onUrlChanged(view, url)
         features.onUrlChanged(view, url)
     }
@@ -76,7 +100,7 @@ class YtWebViewClient(
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         // Returning true keeps the app alive; the activity rebuilds the WebView.
-        onRenderProcessGone(view)
+        onRenderProcessGone(view, detail.didCrash())
         return true
     }
 
