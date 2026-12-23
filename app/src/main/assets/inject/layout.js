@@ -39,6 +39,7 @@ var YT_LAYOUT = (function () {
     ],
     // Comment text, author line and avatar.
     commentText: [
+      '.YtmCommentRendererText',
       'ytm-comment-renderer .comment-text',
       'ytm-comment-renderer .user-text',
       'ytm-comment-view-model .user-text',
@@ -47,12 +48,15 @@ var YT_LAYOUT = (function () {
       '[class*="CommentText"]'
     ],
     commentHeader: [
+      '.YtmCommentRendererHeader',
+      '.YtmCommentRendererTitle',
       'ytm-comment-renderer .comment-header',
       'ytm-comment-renderer .comment-title',
       'ytm-comment-view-model .comment-header',
       '[class*="CommentHeader"]'
     ],
     commentAvatar: [
+      '.YtmCommentRendererIconContainer',
       'ytm-comment-renderer .comment-icon',
       'ytm-comment-renderer ytm-profile-icon',
       'ytm-comment-view-model ytm-profile-icon',
@@ -63,6 +67,46 @@ var YT_LAYOUT = (function () {
       'ytm-comment-view-model',
       'ytm-comment-thread-renderer'
     ],
+    // Parts of a comment used by comments.js and gifs.js: the comment, its thread, its branch of
+    // replies, the row of icons, the icons, YouTube's own three dots, and the element whose tap
+    // opens the comment's menu.
+    comment: [
+      'ytm-comment-renderer',
+      'ytm-comment-view-model'
+    ],
+    commentThread: [
+      'ytm-comment-thread-renderer'
+    ],
+    commentReplies: [
+      'ytm-comment-replies-renderer'
+    ],
+    commentMoreReplies: [
+      'ytm-continuation-item-renderer'
+    ],
+    commentActions: [
+      '.YtmCommentRendererDetails',
+      'ytm-comment-actions'
+    ],
+    commentActionIcon: [
+      '.YtmCommentRendererActionIcon'
+    ],
+    commentMenu: [
+      '.YtmCommentRendererMenu'
+    ],
+    commentOpener: [
+      '.YtmCommentRendererButton',
+      '.YtmCommentRendererContent'
+    ],
+    // The sentence the mobile site shows instead of a GIF.
+    commentUnsupported: [
+      '.YtmCommentRendererUnsupportedText'
+    ],
+    // Labels of the comment menu's items (parts of regular expressions, any case).
+    commentLikeWords: ['нравится', 'подобається', '\\blike\\b', '\\bunlike\\b'],
+    commentDislikeWords: ['не нравится', 'не подобається', 'dislike'],
+    commentReplyWords: ['^ответить', '^відповісти', '^reply'],
+    commentReadMoreWords: ['ещё$', 'еще$', '^читать', '^показать', '^развернуть', '^свернуть',
+      'докладніше', 'більше$', '^згорнути', 'more$', '^show less'],
     // Title bar of the comments / description panel.
     panelTitle: [
       'ytm-engagement-panel-title-header-renderer .engagement-panel-section-list-header-title',
@@ -166,5 +210,7 @@ var YT_LAYOUT = (function () {
     var extra = Array.isArray(override[key + 'Extra']) ? override[key + 'Extra'] : [];
     out[key] = list.concat(extra).filter(function (s) { return typeof s === 'string' && s; });
   });
+  // Not a list: modules that want to know when a switch in the app menu changed.
+  out.onConfig = [];
   return out;
 })();

@@ -16,6 +16,14 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
 - `web/` holds WebView settings, the User-Agent fix for Google sign-in, URL routing and the WebView clients.
 - `feature/` is the extension point for later stages: each feature implements `WebFeature` and is added in `FeatureRegistry.createDefault()`.
 
+## Page that does not load
+
+`web/PageWatch` watches the main WebView from `loadUrl` until the page shows text or a picture; `ui/LoadPanel` is the
+card with "Повторить" and "Перезапустить" (new WebView). Nothing after 6 s: the card shows, the load goes on. No page
+after 15 s: asked for again, then once more in a new WebView. A failed load is retried after 3, 10 and 30 s and when
+the network returns. Every step is a `load:` line in the log (address without its query, network, error, WebView
+process hang or end), and the log starts with the WebView version.
+
 ## Ad blocking (Stage 2)
 
 - `inject/ScriptInjector` adds the scripts from `assets/inject/` to every YouTube page at document start
@@ -58,6 +66,10 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
   deeper stack and YouTube's player state per burst, then a count. Back on screen (PiP closed, app shown),
   if YouTube's player still says "paused" while the video plays, it is told the video plays
   (`syncAfterBlockedPauses`), so its buttons and the next page do not act on the wrong state.
+- Controls after a return (`settlePlayer`): the window often gets its focus up to a second after PiP ends, so the
+  page waits for it (the sync above used to be skipped then, and YouTube's controls stayed on screen, dead). If the
+  player still says "paused" or "buffering" over a moving video, a very short real pause and play brings it back in
+  step; controls that stay on screen 4.5 s without a touch are closed. Watch pages only, playing video only.
 - Stall watch: while the app is on screen, a 1 s page timer that comes more than 2 s late logs
   `page was stuck for N s`, so a hang shows in the log with what happened before it.
 - A pause nobody asked for by `pause()` may be Android giving the sound to a call or another app. In the background
@@ -116,6 +128,17 @@ All builds are signed with the same key (`keystore/ytob-release.jks`), so a new 
     marked `data-ytob-sheet` and becomes a floating card with 8px margins, 16px corners and at most 560px
     wide; its rows are 44px with 14px text. Comments, the description and the panel title get smaller text,
     avatars and spacing. The comments/description panels are only made compact, not floating.
+  - "Удобные комментарии: иконки и гифки" (on by default), two more modules:
+    - `assets/inject/comments.js`: on m.youtube.com a tap anywhere on a comment, icons included, opens one
+      menu. Here the comment icon opens and closes the replies (YouTube's "N replies" / "hide replies" buttons
+      are hidden, "more replies" of a long branch stays; without replies it starts a reply), like and dislike
+      work from their icons, and the menu is behind the three dots. A like presses the item of the comment's own
+      menu, opened unseen; if the item is not found by its label (`commentLikeWords`, `commentDislikeWords` in
+      `layout.js`), the menu becomes visible. A comment whose parts are not found keeps YouTube's behaviour.
+      Log lines: `comments:`.
+    - `assets/inject/gifs.js`: the mobile site gets no address for GIFs in comments, only a "not supported"
+      sentence. When such a comment comes near the screen, the same comment is requested from YouTube as the
+      desktop site does and the picture replaces the sentence. Log lines: `gifs:`.
   - "Скрыть Shorts" (off by default): Shorts shelves, single Shorts in lists, the bottom-bar button and the
     channel tab.
   - "Скрыть промо и лишние блоки" (on by default): Premium offers, surveys, info panels, merch, tickets…

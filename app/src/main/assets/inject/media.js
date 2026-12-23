@@ -401,7 +401,7 @@
   function onPause(video) {
     var bySite = Date.now() - lastPauseCallAt < 300;
     var own = ownPauseAt && Date.now() - (ownPauseAt.get(video) || 0) < 1000;
-    log('paused' + (video.ended ? ' (ended)' : '') + (own ? ' by Ytob (not the current Short)' :
+    log('paused' + (video.ended ? ' (ended)' : '') + (own ? ' by Ytob' + (pageKind() === 'shorts' ? ' (not the current Short)' : '') :
       bySite ? '' : ' by the browser, not by pause()') +
       ' bg=' + inBackground + ' focus=' + windowFocused() + ' fill=' + fillOn);
     if (!spoof || video.ended || own) return;
@@ -924,13 +924,146 @@
     stepRefill = false;   // a Shorts switch still running must not pin the video again
     setFill(false);
     clearLeaveTimers();
+    settlePlayer('back from PiP');
     [500, 1600].forEach(function (delay, n) {
       leaveTimers.push(setTimeout(function () {
         if (fillOn) return;
-        if (n === 0 && !userCannotReachPlayer()) syncAfterBlockedPauses('back from PiP');
         checkAfterLeave(n);
       }, delay));
     });
+  }
+
+  // ---------------------------------------------------------------- YouTube's controls after a return
+  // Back from PiP or the background YouTube's controls could stay on the screen, dead: its
+  // player still believed in a pause that was blocked (or waited for data) while the video
+  // played, and it hides the controls only over a video it knows to be playing.
+  // The window often gets its focus a second after PiP ends, so this waits for it instead of
+  // looking once. Then, each step only if the one before did not help:
+  // - the player is told that the video plays (syncAfterBlockedPauses);
+  // - a real, very short pause and play brings its state back in step;
+  // - controls that still do not go away by themselves are closed.
+  var SETTLE_STEP = 500;
+  var SETTLE_LIMIT = 30000;
+  var CONTROLS_IDLE = 4500;   // YouTube hides its controls after about 3 s without a touch
+  var settleTimer = 0;
+  var lastTouchAt = 0;
+
+  ['pointerdown', 'touchstart', 'touchmove'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      if (e.isTrusted) lastTouchAt = Date.now();
+    }, { capture: true, passive: true });
+  });
+
+  // Really visible: every ancestor counts, YouTube fades the controls with opacity.
+  function isShown(el) {
+    if (!el || !el.isConnected) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || getComputedStyle(el).visibility !== 'visible') return false;
+    var opacity = 1;
+    for (var e = el; e && e.nodeType === 1; e = e.parentElement) {
+      var style = getComputedStyle(e);
+      if (style.display === 'none') return false;
+      opacity *= parseFloat(style.opacity);
+    }
+    return opacity > 0.3;
+  }
+
+  // The dark layer YouTube puts under its controls, if it shows over the video.
+  function shownControls() {
+    var list = document.querySelectorAll('.player-controls-background');
+    for (var i = 0; i < list.length; i++) if (isShown(list[i])) return list[i];
+    return null;
+  }
+
+  function chainText(el) {
+    var out = [];
+    for (var e = el; e && e !== document.body && out.length < 6; e = e.parentElement) out.push(describeEl(e));
+    return out.join(' < ');
+  }
+
+  function restartPlayback(v) {
+    commandedPauseAt = Date.now();
+    if (ownPauseAt) ownPauseAt.set(v, Date.now());
+    try { nativePause.call(v); } catch (e) { return; }
+    setTimeout(function () { doPlay(v); }, 150);
+    setTimeout(function () {
+      if (!v.paused || v.ended) return;
+      try {
+        var p = v.play();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } catch (e) { /* ignore */ }
+    }, 900);
+  }
+
+  function settlePlayer(why) {
+    clearTimeout(settleTimer);
+    var startedAt = Date.now();
+    var reachableAt = 0;
+    var video = null;
+    var lastTime = -1;
+    var stale = 0;
+    var restarted = false;
+    var closeStep = 0;
+
+    function next() { settleTimer = setTimeout(step, SETTLE_STEP); }
+
+    function step() {
+      var now = Date.now();
+      // Minimized again: the next return starts over.
+      if (fillOn || inBackground || now - startedAt > SETTLE_LIMIT) return;
+      if (userCannotReachPlayer()) { next(); return; }
+      if (!reachableAt) {
+        reachableAt = now;
+        syncAfterBlockedPauses(why);
+      }
+      if (pageKind() !== 'watch') return;
+      var v = findVideo();
+      // Over a paused video the controls stay on purpose.
+      if (!v || ((v.paused || v.ended) && !restarted)) return;
+      if (v !== video) { video = v; lastTime = -1; }
+      var moving = lastTime >= 0 && v.currentTime !== lastTime && !v.paused;
+      lastTime = v.currentTime;
+      if (!moving || isAdShowing()) { stale = 0; next(); return; }
+
+      var state = playerStateText();
+      stale = state === 'paused' || state === 'buffering' ? stale + 1 : 0;
+      if (stale >= 3 && !restarted) {
+        restarted = true;
+        stale = 0;
+        reachableAt = now;   // the controls show again for a moment
+        log(why + ': the video plays but the player says ' + state + ', short pause and play');
+        restartPlayback(v);
+        next();
+        return;
+      }
+
+      var controls = shownControls();
+      if (now - reachableAt < CONTROLS_IDLE) { next(); return; }
+      if (!controls) {
+        if (closeStep) log(why + ': controls closed');
+        if (stale) next();
+        return;
+      }
+      if (stale || now - lastTouchAt < CONTROLS_IDLE) { next(); return; }
+      closeStep++;
+      if (closeStep === 1) {
+        log(why + ': controls stay on screen, player ' + state + ', closing: ' + chainText(controls));
+        // The same as a tap beside the buttons.
+        controls.click();
+        setTimeout(function () { if (v.paused && !v.ended) doPlay(v); }, 250);
+      } else if (closeStep === 3) {
+        // A second after the tap. YouTube shows its controls with this class.
+        var overlay = controls.closest('.fadein');
+        if (!overlay) { log(why + ': controls still on screen, no way to close them'); return; }
+        overlay.classList.remove('fadein');
+        log(why + ': controls hidden by class');
+      } else if (closeStep > 4) {
+        log(why + ': controls still on screen');
+        return;
+      }
+      next();
+    }
+    next();
   }
 
   function rectText(r) {
@@ -1169,11 +1302,7 @@
       inBackground = !foreground;
       lastTick = Date.now();   // timers stop while the app is hidden: not a stall
       log('app ' + (foreground ? 'on screen' : 'hidden'));
-      if (foreground) {
-        setTimeout(function () {
-          if (!userCannotReachPlayer()) syncAfterBlockedPauses('app on screen');
-        }, 500);
-      }
+      if (foreground) settlePlayer('app on screen');
     },
     fill: function (on) {
       if (on) { clearLeaveTimers(); setFill(true); } else leaveFill();

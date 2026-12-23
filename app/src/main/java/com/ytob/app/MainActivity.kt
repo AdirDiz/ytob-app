@@ -24,6 +24,8 @@ import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.webkit.WebViewRenderProcess
+import android.webkit.WebViewRenderProcessClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -46,8 +48,10 @@ import com.ytob.app.media.MediaHub
 import com.ytob.app.media.MediaJs
 import com.ytob.app.style.StyleFeature
 import com.ytob.app.ui.AppMenu
+import com.ytob.app.ui.LoadPanel
 import com.ytob.app.ui.MenuButton
 import com.ytob.app.ui.MiniPlayerOverlay
+import com.ytob.app.web.PageWatch
 import com.ytob.app.web.UrlPolicy
 import com.ytob.app.web.WebViewSetup
 import com.ytob.app.web.YtChromeClient
@@ -55,7 +59,7 @@ import com.ytob.app.web.YtWebView
 import com.ytob.app.web.YtWebViewClient
 import kotlin.math.roundToInt
 
-class MainActivity : AppCompatActivity(), YtChromeClient.Host {
+class MainActivity : AppCompatActivity(), YtChromeClient.Host, PageWatch.Host {
 
     private lateinit var root: FrameLayout
 
@@ -71,6 +75,10 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     private lateinit var fullscreenContainer: FrameLayout
     private lateinit var menuButton: MenuButton
+
+    /** Notices a page that does not load, and [loadPanel] offers a way out of the empty screen. */
+    private lateinit var pageWatch: PageWatch
+    private lateinit var loadPanel: LoadPanel
     private lateinit var adBlocker: AdBlocker
     private lateinit var hub: MediaHub
     private lateinit var extras: ExtrasFeature
@@ -82,7 +90,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     /** Rules or the on/off switch changed: register the new scripts and reload the page. */
     private val onAdBlockChanged: () -> Unit = {
         allWebViews().forEach { features.installScripts(it) }
-        webView.reload()
+        reloadPage()
     }
 
     private val onMediaChanged: () -> Unit = { onMediaStateChanged() }
@@ -125,7 +133,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
             playback = hub.settings,
             pipSupported = pipSupported(),
             injectionFallback = !injector.isDocumentStartSupported,
-            onReload = { webView.reload() },
+            onReload = ::reloadPage,
             onPlaybackChanged = ::onPlaybackSettingsChanged,
             extras = extras.settings,
             onExtrasChanged = ::onExtrasSettingsChanged,
@@ -147,9 +155,20 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
             visibility = View.GONE
         }
         setContentView(root)
+        pageWatch = PageWatch(this, hub::log, this)
+        loadPanel = LoadPanel(
+            this,
+            onRetry = { pageWatch.pendingUrl?.let { openPage(it) } ?: webView.reload() },
+            onRestart = { restartWebView(pageWatch.pendingUrl ?: webView.url ?: UrlPolicy.HOME_URL) },
+        )
+        hub.log(
+            "app: created, WebView ${WebView.getCurrentWebViewPackage()?.versionName ?: "?"}, " +
+                "network ${pageWatch.networkText()}"
+        )
         webView = createWebView()
         root.addView(webView, 0, matchParent())
         menuButton = MenuButton(this) { appMenu.show() }
+        root.addView(loadPanel, matchParent())
         root.addView(menuButton)
         root.addView(fullscreenContainer, matchParent())
         menuButton.followParent(root)
@@ -201,8 +220,10 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         hub.attach(webView)
 
         val restored = savedInstanceState?.let { webView.restoreState(it) } != null
-        if (!restored) {
-            webView.loadUrl(urlFromIntent(intent) ?: UrlPolicy.HOME_URL)
+        if (restored) {
+            pageWatch.begin(webView, webView.url ?: UrlPolicy.HOME_URL)
+        } else {
+            openPage(urlFromIntent(intent) ?: UrlPolicy.HOME_URL)
         }
     }
 
@@ -216,7 +237,15 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
             this, features,
             onRenderProcessGone = ::onRendererGone,
             onUrlChanged = ::onUrlChanged,
+            watch = pageWatch,
         )
+        view.setWebViewRenderProcessClient(object : WebViewRenderProcessClient() {
+            override fun onRenderProcessUnresponsive(view: WebView, renderer: WebViewRenderProcess?) =
+                pageWatch.onUnresponsive(view)
+
+            override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) =
+                pageWatch.onResponsive(view)
+        })
         view.webChromeClient = YtChromeClient(this)
         features.onWebViewCreated(view)
         return view
@@ -281,24 +310,71 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     private fun allWebViews(): List<WebView> = listOfNotNull(webView, miniWebView)
 
+    // region Loading, restart
+
+    /** Opens [url] in the main WebView; [pageWatch] checks that something really appears. */
+    private fun openPage(url: String) {
+        pageWatch.begin(webView, url)
+        webView.loadUrl(url)
+    }
+
+    /** WebView.reload() does nothing useful while no page has loaded yet: open its address again. */
+    private fun reloadPage() {
+        val pending = pageWatch.pendingUrl
+        if (pending != null) openPage(pending) else webView.reload()
+    }
+
+    override fun showLoadProblem(problem: PageWatch.Problem) {
+        if (isInPictureInPictureMode || customView != null) return
+        loadPanel.show(problem)
+    }
+
+    override fun hideLoadProblem() = loadPanel.hide()
+
+    override fun loadAgain(url: String) {
+        webView.stopLoading()
+        webView.loadUrl(url)
+    }
+
+    override fun restartWebView(url: String) {
+        // The renderer process is shared, so ending it also ends a mini player: only when
+        // there is none, or when the renderer hangs anyway. Its end comes to onRendererGone.
+        if (miniWebView == null || pageWatch.unresponsive) {
+            pageWatch.begin(webView, url, automatic = true)
+            if (webView.webViewRenderProcess?.terminate() == true) return
+        }
+        replaceMainWebView(url)
+    }
+
+    private fun replaceMainWebView(url: String) {
+        val wasSource = hub.isSource(webView)
+        destroyWebView(webView)
+        webView = createWebView()
+        // Feed under a mini player: its videos must not start by themselves.
+        webView.settings.mediaPlaybackRequiresUserGesture = miniWebView != null
+        root.addView(webView, 0, matchParent())
+        if (wasSource || miniWebView == null) hub.attach(webView)
+        pageWatch.begin(webView, url, automatic = true)
+        webView.loadUrl(url)
+    }
+
     /** The WebView renderer crashed or was killed by the system: start over with a fresh one. */
-    private fun onRendererGone(view: WebView) {
+    private fun onRendererGone(view: WebView, crashed: Boolean) {
         // All WebViews share one renderer, so this comes once per WebView; handle it once.
         if (view !== webView && view !== miniWebView) return
-        val lastUrl = (miniWebView ?: webView).url
+        hub.log("app: WebView process " + if (crashed) "crashed" else "ended (by the system or a restart)")
+        val lastUrl = miniWebView?.url ?: pageWatch.pendingUrl ?: webView.url
         if (customView != null) leaveFullscreen()
         miniWebView?.let {
             removeMiniOverlay()
             miniWebView = null
             destroyWebView(it)
         }
-        destroyWebView(webView)
-        webView = createWebView()
-        root.addView(webView, 0, matchParent())
-        hub.attach(webView)
-        webView.loadUrl(lastUrl ?: UrlPolicy.HOME_URL)
+        replaceMainWebView(lastUrl ?: UrlPolicy.HOME_URL)
         Toast.makeText(this, R.string.webview_crashed, Toast.LENGTH_SHORT).show()
     }
+
+    // endregion
 
     /** Any navigation, including YouTube's in-page ones. */
     private fun onUrlChanged(view: WebView, url: String) {
@@ -315,7 +391,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         if (customView != null) leaveFullscreen()
         // A video link replaces the mini player's video (see onUrlChanged); any other page
         // opens behind it, like a tap in the feed.
-        webView.loadUrl(url)
+        openPage(url)
     }
 
     private fun urlFromIntent(intent: Intent?): String? {
@@ -370,7 +446,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     private fun onStyleSettingsChanged(reload: Boolean) {
         allWebViews().forEach { features.installScripts(it) }
         style.applySettings(allWebViews())
-        if (reload) webView.reload()
+        if (reload) reloadPage()
     }
 
     /** Media notifications work without it, but some phones hide them until it is granted. */
@@ -410,7 +486,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         webView.settings.mediaPlaybackRequiresUserGesture = true
         root.addView(webView, 0, matchParent())
         hub.log("app: mini player on")
-        webView.loadUrl(browseUrl)
+        openPage(browseUrl)
         MediaJs.fill(playing, true)
         layoutMiniPlayer()
     }
@@ -545,6 +621,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         mini.clipToOutline = false
         mini.elevation = 0f
         webView = mini
+        pageWatch.stop(mini)   // it watched the page under the mini player
         destroyWebView(browse)
         MediaJs.fill(mini, false)
     }
@@ -647,6 +724,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipEntering = false
+        pageWatch.setForeground(!isInPictureInPictureMode && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         hub.log("app: PiP " + if (isInPictureInPictureMode) "on" else "off")
         refreshPageVisibility()
         if (isInPictureInPictureMode) {
@@ -773,6 +851,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
     override fun onStart() {
         super.onStart()
         hub.log("app: on screen")
+        pageWatch.setForeground(!isInPictureInPictureMode)
         allWebViews().forEach { MediaJs.setForeground(it, true) }
         wakePages()
         sleepHandler.removeCallbacks(sleepTask)
@@ -806,6 +885,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
 
     override fun onStop() {
         super.onStop()
+        pageWatch.setForeground(false)
         hub.log("app: hidden, page kept visible=${keepPageVisible(miniWebView ?: webView)}")
         if (!isInPictureInPictureMode) {
             allWebViews().forEach { MediaJs.setForeground(it, false) }
@@ -821,6 +901,7 @@ class MainActivity : AppCompatActivity(), YtChromeClient.Host {
         adBlocker.removeListener(onAdBlockChanged)
         fileCallback?.onReceiveValue(null)
         fileCallback = null
+        pageWatch.destroy()
         removeMiniOverlay()
         miniWebView?.let { destroyWebView(it) }
         miniWebView = null

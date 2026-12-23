@@ -12,6 +12,11 @@ class StyleSettings(context: Context) {
         get() = prefs.getBoolean(KEY_COMPACT, true)
         set(value) = prefs.edit().putBoolean(KEY_COMPACT, value).apply()
 
+    /** Working icons under comments (replies, like, dislike, three dots) and GIFs in comments. */
+    var comments: Boolean
+        get() = prefs.getBoolean(KEY_COMMENTS, true)
+        set(value) = prefs.edit().putBoolean(KEY_COMMENTS, value).apply()
+
     /** Shorts shelves in feeds and search, Shorts in the bottom bar and channel tabs. */
     var hideShorts: Boolean
         get() = prefs.getBoolean(KEY_SHORTS, false)
@@ -34,6 +39,7 @@ class StyleSettings(context: Context) {
 
     private companion object {
         const val KEY_COMPACT = "compact"
+        const val KEY_COMMENTS = "comments"
         const val KEY_SHORTS = "hide_shorts"
         const val KEY_CLUTTER = "hide_clutter"
         const val KEY_USER = "user_files"

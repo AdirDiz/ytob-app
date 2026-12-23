@@ -151,6 +151,10 @@ class AppMenu(
             look.compact = checked
             onStyleChanged(false)
         }, matchWidth())
+        root.addView(settingSwitch(R.string.menu_comments_switch, look.comments) { checked ->
+            look.comments = checked
+            onStyleChanged(false)
+        }, matchWidth())
         root.addView(settingSwitch(R.string.menu_shorts_switch, look.hideShorts) { checked ->
             look.hideShorts = checked
             onStyleChanged(false)

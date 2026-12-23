@@ -7,7 +7,8 @@
 // Changes from the app menu arrive through window.__ytobStyle.setConfig(...) without a reload.
 // Styles are built with textContent only (no innerHTML), which YouTube's Trusted Types allow.
 //
-// The injector provides STYLE_CONFIG ({ compact, hideShorts, hideClutter, userCss }).
+// The injector provides STYLE_CONFIG ({ compact, comments, hideShorts, hideClutter, userCss });
+// comments.js and gifs.js read it too.
 
 (function () {
   if (window.top !== window) return;
@@ -318,7 +319,9 @@
     setConfig: function (next) {
       if (!next || typeof next !== 'object') return;
       config = next;
+      STYLE_CONFIG = next;
       apply();
+      L.onConfig.forEach(function (fn) { fn(); });
     }
   };
   try {
