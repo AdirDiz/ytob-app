@@ -21,7 +21,13 @@ class AdBlockSettings(context: Context) {
         get() = prefs.getLong(KEY_DOWNLOADED_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_DOWNLOADED_AT, value).apply()
 
+    /** Newest app build the user was already told about. */
+    var announcedBuild: Int
+        get() = prefs.getInt(KEY_ANNOUNCED, 0)
+        set(value) = prefs.edit().putInt(KEY_ANNOUNCED, value).apply()
+
     private companion object {
+        const val KEY_ANNOUNCED = "announced_build"
         const val KEY_ENABLED = "enabled"
         const val KEY_SOURCE = "source_url"
         const val KEY_DOWNLOADED_AT = "downloaded_at"

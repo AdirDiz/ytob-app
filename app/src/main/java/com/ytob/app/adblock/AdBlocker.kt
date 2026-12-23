@@ -3,12 +3,14 @@ package com.ytob.app.adblock
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.webkit.ServiceWorkerClientCompat
 import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.WebViewFeature
+import com.ytob.app.BuildConfig
 import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -86,6 +88,45 @@ class AdBlocker(context: Context) {
         }
     }
 
+    /** A newer version of the app than this one, once [checkDaily] found it. */
+    var newApp: AppUpdate? = null
+        private set
+
+    private var lastAutoCheck = 0L
+
+    /**
+     * Once a day, without a word: new rules and a newer app. The open page is left alone (a
+     * reload would stop the video); [onRules] registers the new rules for the next page load.
+     * [onNewApp] comes once per app version. Both on the main thread.
+     */
+    fun checkDaily(onRules: () -> Unit, onNewApp: (AppUpdate) -> Unit) {
+        val elapsed = SystemClock.elapsedRealtime()
+        if (lastAutoCheck != 0L && elapsed - lastAutoCheck < RETRY_CHECK_MS) return
+        val sinceDownload = System.currentTimeMillis() - settings.lastDownloadAt
+        // In a new process the app version is looked up again, so the menu can offer it.
+        if (lastAutoCheck != 0L && sinceDownload in 0 until DAY_MS) return
+        lastAutoCheck = elapsed
+        val rulesDue = sinceDownload !in 0 until DAY_MS
+        executor.execute {
+            val result = if (rulesDue) runCatching { repository.download(rules) }.getOrNull() else null
+            val app = runCatching { AppUpdate.fetch() }.getOrNull()
+            mainHandler.post {
+                if (result is RulesRepository.UpdateResult.Updated && result.rules.version > rules.version) {
+                    rules = result.rules
+                    rulesOrigin = RulesRepository.Origin.DOWNLOADED
+                    onRules()
+                }
+                if (app != null && app.build > BuildConfig.VERSION_CODE) {
+                    newApp = app
+                    if (settings.announcedBuild < app.build) {
+                        settings.announcedBuild = app.build
+                        onNewApp(app)
+                    }
+                }
+            }
+        }
+    }
+
     fun sources(): List<String> = repository.sources()
 
     /** Returns an empty response for ad requests, or null to let the request through. */
@@ -141,5 +182,7 @@ class AdBlocker(context: Context) {
 
     private companion object {
         const val TAG = "AdBlocker"
+        const val DAY_MS = 24 * 60 * 60_000L
+        const val RETRY_CHECK_MS = 60 * 60_000L
     }
 }

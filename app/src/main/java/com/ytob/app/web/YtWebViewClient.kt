@@ -40,6 +40,12 @@ class YtWebViewClient(
             return true
         }
 
+        // A link out of YouTube: straight to the browser, without YouTube's page in between.
+        UrlPolicy.redirectTarget(uri)?.let { target ->
+            if (UrlPolicy.isInApp(target)) view.loadUrl(target.toString()) else openExternally(target)
+            return true
+        }
+
         return when {
             UrlPolicy.isInApp(uri) -> false
             scheme == "intent" -> {

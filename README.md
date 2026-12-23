@@ -39,6 +39,10 @@ process hang or end), and the log starts with the WebView version.
   1. `https://raw.githubusercontent.com/AdirDiz/ytob-rules/main/rules.json` (separate public repository),
   2. `https://raw.githubusercontent.com/AdirDiz/ytob-app/main/app/src/main/assets/rules.json` (works only if this repository is public),
   3. or any address set in the menu under "Источник фильтров".
+- Once a day, when the app comes on screen, the rules are also checked without the button. New ones work from
+  the next page load; the open page is not reloaded. The same check reads `app.json` in `ytob-rules` and offers a
+  newer app build in the menu. The release workflow writes that file if this repository has the secret
+  `RULES_TOKEN` (a fine-grained token with "Contents: read and write" on `ytob-rules` only).
 - To publish new rules, edit `rules.json` and **increase `version`**: the app only takes a file with a
   higher version than the one it has.
 
@@ -68,6 +72,14 @@ process hang or end), and the log starts with the WebView version.
   step; controls that stay on screen 4.5 s without a touch are closed. Watch pages only, playing video only.
 - Stall watch: while the app is on screen, a 1 s page timer that comes more than 2 s late logs
   `page was stuck for N s`, so a hang shows in the log with what happened before it.
+- A pause nobody asked for by `pause()` may be Android giving the sound to a call or another app. In the background
+  the page then asks the app (`resumeCheck`, `media/OtherAudio`) and stays paused while a call, a recording or
+  another playback is active.
+- Sleep: with the app hidden and the video paused for a minute, the pages count as hidden (`sleepPages`); "play" in
+  the notification or opening the app wakes them.
+- Log: `media/LogFile` keeps it on disk across restarts, 200 KB at most (the older half is dropped). The menu shows the
+  last 1000 lines. A crash and the reason the previous run ended are logged too.
+- Fullscreen follows the video: portrait for a vertical one, landscape otherwise.
 - Mini player: m.youtube.com has no mini player of its own (leaving the watch page ends the video), so
   "Back" from a playing video shrinks its WebView to a corner (fill mode) and opens the previous page in a
   second WebView. Tap the mini player to return to the video, ✕ to close it; opening another video closes it.
@@ -82,6 +94,8 @@ process hang or end), and the log starts with the WebView version.
 - `assets/inject/extras.js` follows the open video, also on YouTube's in-page navigations: YouTube's
   navigation events, `popstate`, a slow poll, and the app's `doUpdateVisitedHistory`, which also starts the
   downloads before the page asks.
+- A failed request is repeated after 5, 15, 30, 60 s and so on up to 5 min while the video is open, and when the
+  network returns (`retryLater` in `extras.js`).
 - `assets/inject/sponsorblock.js`: segments come from `sponsor.ajay.app` by the private hash-prefix lookup
   (only the first 4 hex characters of SHA-256 of the video id are sent). A segment of an enabled category is
   skipped when playback enters it; the note "Пропущено: …" has "Вернуть", which goes back and does not skip

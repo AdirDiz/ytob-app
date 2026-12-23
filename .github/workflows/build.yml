@@ -35,7 +35,7 @@ jobs:
       - name: Build signed APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew testReleaseUnitTest assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk ytob.apk
@@ -55,3 +55,17 @@ jobs:
           body: "Build from commit ${{ github.sha }}. Install ytob.apk over the previous version."
           files: ytob.apk
           make_latest: true
+
+      # Tells installed apps about this build. Needs the secret RULES_TOKEN (a GitHub token that
+      # may write to ytob-rules only); without it the step does nothing.
+      - name: Announce the new version
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.RULES_TOKEN }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "RULES_TOKEN is not set, skipped"; exit 0; fi
+          path=repos/AdirDiz/ytob-rules/contents/app.json
+          sha=$(gh api "$path" --jq .sha 2>/dev/null) || sha=
+          content=$(printf '{"build": %s, "version": "0.1.%s"}\n' "$BUILD" "$BUILD" | base64 -w0)
+          gh api -X PUT "$path" -f message="Ytob 0.1.$BUILD" -f content="$content" ${sha:+-f sha="$sha"} --silent

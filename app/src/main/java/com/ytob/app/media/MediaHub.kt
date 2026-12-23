@@ -93,11 +93,25 @@ class MediaHub(context: Context) {
     }
 
     private val logLines = ArrayDeque<String>()
-    private val logTime = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val logTime = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+    private val logFile = LogFile(java.io.File(appContext.noBackupFilesDir, "log"))
+    private val logExecutor = Executors.newSingleThreadExecutor()
+
+    init {
+        // Lines of earlier runs, before the ones of this run.
+        logExecutor.execute {
+            val earlier = logFile.lastLines(MAX_LOG_LINES)
+            main.post {
+                logLines.addAll(0, earlier)
+                while (logLines.size > MAX_LOG_LINES) logLines.removeFirst()
+            }
+        }
+    }
 
     /** Diagnostic log of playback (page events, app lifecycle, commands), newest last. */
     fun log(text: String) {
-        val line = logTime.format(Date()) + "  " + text
+        val line = synchronized(logTime) { logTime.format(Date()) } + "  " + text
+        logExecutor.execute { logFile.append(line) }
         main.post {
             logLines.addLast(line)
             while (logLines.size > MAX_LOG_LINES) logLines.removeFirst()
@@ -106,13 +120,26 @@ class MediaHub(context: Context) {
 
     fun logText(): String = logLines.joinToString("\n")
 
-    fun clearLog() = logLines.clear()
+    fun clearLog() {
+        logLines.clear()
+        logExecutor.execute { logFile.clear() }
+    }
+
+    /** The app is about to end with an error: written at once, on the calling thread. */
+    fun logCrash(error: Throwable) {
+        val where = error.stackTrace.take(6).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        val time = synchronized(logTime) { logTime.format(Date()) }
+        logFile.append("$time  app: crashed: ${error.toString().replace('\n', ' ').take(300)} at $where")
+    }
 
     /**
      * The page of the playing video wants to open another page ([String], a YouTube URL that
      * is not a video). Set by the activity, which moves the video into the mini player.
      */
     var onLeaveVideo: ((WebView, String) -> Unit)? = null
+
+    /** Set by the activity: a command is coming, a sleeping page must wake up first. */
+    var onWakePage: (() -> Unit)? = null
 
     fun addListener(listener: () -> Unit) {
         listeners += listener
@@ -145,6 +172,10 @@ class MediaHub(context: Context) {
             return
         }
         if (view !== source) return
+        if (json.startsWith("{\"type\":\"resumeCheck\"")) {
+            MediaJs.resumeAnswer(view, OtherAudio.user(appContext))
+            return
+        }
         if (json.startsWith("{\"type\":\"navigate\"")) {
             val url = try {
                 org.json.JSONObject(json).optString("url")
@@ -166,6 +197,7 @@ class MediaHub(context: Context) {
     fun command(name: String, arg: Long = 0) {
         log("app command: $name")
         val view = source ?: return
+        if (name != "pause") onWakePage?.invoke()
         MediaJs.command(view, name, arg)
     }
 
@@ -348,7 +380,7 @@ class MediaHub(context: Context) {
         private const val TAG = "MediaHub"
         const val SEEK_STEP_MS = 10_000L
         private const val MAX_ARTWORK_PX = 512
-        private const val MAX_LOG_LINES = 400
+        private const val MAX_LOG_LINES = 1000
         private const val CUSTOM_REWIND = "ytob.rewind"
         private const val CUSTOM_FORWARD = "ytob.forward"
     }
