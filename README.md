@@ -138,7 +138,8 @@ process hang or end), and the log starts with the WebView version.
       The icons are 24px in 36px pills in a 48px row, the comment icon with a label ("Ответы 12", "Ответить").
       YouTube's menu has its own history entry (`#bottom-sheet`) and closes with `history.back()`: the menu gets
       350 ms to settle before its item is pressed, and an extra "back" while it is used unseen is stopped, because
-      it would leave the video. Log lines: `comments:`.
+      it would leave the video. A long comment opens with "read more" or a tap on its text; if YouTube does not
+      open it, its text is unfolded here. Log lines: `comments:`.
     - `assets/inject/gifs.js`: the mobile site gets no address for GIFs in comments, only a "not supported"
       sentence. When such a comment comes near the screen, the same comment is requested from YouTube as the
       desktop site does and the picture replaces the sentence. Log lines: `gifs:`.

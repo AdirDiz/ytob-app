@@ -112,7 +112,8 @@
     REPLIES.split(',').map(function (sel) {
       return sel + ':has([' + TOGGLE + ']):not(:has(' + COMMENT + '))';
     }).join(',') + '{margin:0!important;padding:0!important;min-height:0!important}',
-    '[' + EXPANDED + ']{display:block!important;-webkit-line-clamp:none!important;max-height:none!important}',
+    '[' + EXPANDED + ']{-webkit-line-clamp:none!important;max-height:none!important;height:auto!important;' +
+      'overflow:visible!important}',
     // The menu used for a like or dislike. A panel that holds the comments is never hidden.
     SHEETS.split(',').map(function (sel) {
       return 'html[' + SILENT + '] ' + sel + ':not(:has(' + COMMENT + '))';
@@ -500,8 +501,46 @@
     return best && best.kind;
   }
 
-  function isTruncated(el) {
-    return !!el && el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).display !== 'inline';
+  // --- Long comments ---------------------------------------------------------------------------
+
+  // The "read more" / "show less" of a comment, whatever element it is.
+  function readMoreOf(comment) {
+    var text = comment.querySelector(TEXT);
+    var full = text ? (text.textContent || '').trim() : '';
+    return all(comment, 'button,[role="button"],span,div,p,a').filter(function (el) {
+      if (el.closest('[' + ROW + ']') || el === text || (text && el.contains(text))) return false;
+      var label = (el.textContent || '').trim();
+      // A comment that only says "ещё" is not a button.
+      if (!label || label.length > 40 || !READ_MORE.test(label) || (label === full && text.contains(el))) return false;
+      return visible(el);
+    })[0] || null;
+  }
+
+  function isCut(el) {
+    return el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).display !== 'inline';
+  }
+
+  // Shows the whole text ourselves; false when nothing is cut off.
+  function unfold(comment) {
+    var text = comment.querySelector(TEXT);
+    if (!text) return false;
+    var parts = [text].concat(all(text, '*'));
+    for (var el = text.parentElement; el && el !== comment; el = el.parentElement) parts.push(el);
+    parts = parts.filter(isCut);
+    parts.forEach(function (part) { part.setAttribute(EXPANDED, ''); });
+    return parts.length > 0;
+  }
+
+  // After "read more" was pressed: if YouTube did not open the text, open it here.
+  function checkUnfolded(comment, more) {
+    var height = comment.offsetHeight;
+    setTimeout(function () {
+      if (!comment.isConnected || Math.abs(comment.offsetHeight - height) > 4) return;
+      var done = unfold(comment);
+      if (done && more.isConnected) more.setAttribute(TOGGLE, '');
+      log('read more: YouTube did not open the text, ' + (done ? 'opened here' : 'nothing is cut off') +
+        '; ' + outline(comment.querySelector(OPENER) || comment, 0));
+    }, 400);
   }
 
   function onClick(event) {
@@ -519,9 +558,18 @@
       // Links, times and channel names keep working.
       var link = target.closest('a,[role="link"],[class*="Link"]');
       if (link && comment.contains(link) && !link.contains(row)) return;
-      // "Read more" of a long comment.
-      if (!row.contains(target) && !target.children.length && (target.textContent || '').length < 40 &&
-          !(target.matches(TEXT)) && READ_MORE.test((target.textContent || '').trim())) return;
+      if (!row.contains(target)) {
+        var more = readMoreOf(comment);
+        if (more) {
+          checkUnfolded(comment, more);
+          if (more.contains(target)) return;            // YouTube's own handling
+          // A long comment opens and closes with a tap anywhere on its text.
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          press(more);
+          return;
+        }
+      }
     }
 
     event.preventDefault();
@@ -541,8 +589,7 @@
       else if (action) useMenu(comment, action);
       return;
     }
-    var text = target.closest(TEXT);
-    if (text && comment.contains(text) && isTruncated(text)) text.setAttribute(EXPANDED, '');
+    unfold(comment);
   }
 
   // --- Start -----------------------------------------------------------------------------------
