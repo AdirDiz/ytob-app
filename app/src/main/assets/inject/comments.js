@@ -19,7 +19,10 @@
   var CLOSED = 'data-ytob-replies-closed'; // a branch closed with the comment icon
   var SILENT = 'data-ytob-silent-menu';    // on <html> while a menu is used unseen
   var EXPANDED = 'data-ytob-text-open';
+  var PILL = 'data-ytob-action';           // the box of an icon: "like", "dislike", "replies"
+  var BUSY = 'data-ytob-busy';             // its action is on the way
   var MENU_WAIT_MS = 2000;
+  var MENU_SETTLE_MS = 350;                // see useMenu
 
   function join(selectors) {
     return selectors.filter(function (sel) {
@@ -38,6 +41,9 @@
   var MORE = join(L.commentMoreReplies);
   var SHEETS = join(L.sheetCandidates.concat('[data-ytob-sheet]'));
   var SHEET_ITEMS = join(L.sheetItems.concat('button', '[role="button"]'));
+
+  // A comment whose row of icons we handle.
+  var HANDLED = ':is(' + COMMENT + '):has([' + ROW + '])';
 
   function words(list) {
     try { return new RegExp(list.join('|'), 'i'); } catch (e) { return /$^/; }
@@ -72,13 +78,32 @@
   // --- Style -----------------------------------------------------------------------------------
 
   var CSS = [
-    '[' + ROW + ']{display:flex!important;align-items:center!important;min-height:32px!important}',
+    // The row: each action is a pill with a 24px icon, 36px high, in a row 48px high. The whole
+    // height of the row belongs to the action (see nearest()).
+    '[' + ROW + ']{display:flex!important;align-items:center!important;flex-wrap:nowrap!important;' +
+      'gap:8px!important;min-height:48px!important;height:auto!important;margin-top:0!important;' +
+      'margin-bottom:0!important;padding-top:0!important;padding-bottom:0!important}',
+    '[' + PILL + '],button[' + CONTROL + ']{display:inline-flex!important;align-items:center!important;' +
+      'justify-content:center!important;gap:6px!important;box-sizing:border-box!important;' +
+      'min-width:48px!important;height:36px!important;margin:0!important;padding:0 12px!important;' +
+      'border:0!important;border-radius:18px!important;background:rgba(128,128,128,.16)!important;' +
+      'color:inherit;font:inherit;font-size:14px!important;line-height:20px!important;flex:none!important}',
+    '[' + PILL + '="replies"],button[' + CONTROL + '="replies"]{flex:0 1 auto!important;overflow:hidden!important}',
+    '[' + PILL + ']:active,button[' + CONTROL + ']:active{background:rgba(128,128,128,.45)!important}',
+    '[' + PILL + '][' + BUSY + ']{opacity:.5!important}',
+    '[' + PILL + '] :is(' + ICON + '),[' + PILL + '] :is(' + ICON + ') :is(.yt-icon-shape,.yt-icon-shape>div,svg),' +
+      'button[' + CONTROL + '] svg{width:24px!important;height:24px!important;margin:0!important;flex:none!important}',
+    '[' + PILL + '] span:not(.yt-icon-shape){font-size:14px!important;line-height:20px!important;margin:0!important}',
+    'button[' + CONTROL + '] svg{fill:currentColor;pointer-events:none}',
+    '[' + CONTROL + '="count"]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '[' + ROW + '] [' + CONTROL + '="menu"],[' + ROW + '] [data-ytob-native-menu]{margin-left:auto!important}',
-    'button[' + CONTROL + ']{display:inline-flex;align-items:center;justify-content:center;gap:4px;' +
-      'min-width:40px;height:32px;padding:0 8px;margin:0;border:0;background:none;color:inherit;' +
-      'font:inherit;font-size:12px;opacity:.75;flex:none}',
-    'button[' + CONTROL + '] svg{width:18px;height:18px;fill:currentColor;pointer-events:none}',
-    '[' + CONTROL + '="count"]{font-size:12px;margin-left:4px;opacity:.75}',
+    'button[' + CONTROL + '="menu"]{background:none!important;padding:0!important}',
+    '[' + ROW + '] [data-ytob-native-menu]{min-width:48px!important;height:48px!important;flex:none!important}',
+    // The comment itself is not a button any more: no highlight over all of it.
+    HANDLED + ',' + HANDLED + ' *{-webkit-tap-highlight-color:transparent!important}',
+    HANDLED + ' :is(yt-touch-feedback-shape,yt-interaction,[class*="TouchFeedback"]){display:none!important}',
+    HANDLED + ':active,' + HANDLED + ' :is(' + OPENER + '):active,[' + ROW + ']:active' +
+      '{background-color:transparent!important;opacity:1!important}',
     '[' + TOGGLE + '],[' + CLOSED + ']{display:none!important}',
     // A branch: indented, with a line on the left that ties the replies to their comment.
     REPLIES.split(',').map(function (sel) { return sel + ':has(' + COMMENT + ')'; }).join(',') +
@@ -198,6 +223,8 @@
         (menu && menu.parentNode === row ? menu : null));
     }
 
+    markPills(row, found);
+
     var replies = threadOf(comment);
     var count = '';
     if (replies) {
@@ -216,7 +243,26 @@
         if (!el.hasAttribute(TOGGLE)) el.setAttribute(TOGGLE, '');
       });
     }
-    showCount(row, found.replies, ownReplies, count);
+    // In words, so the icon explains itself: "Ответы 12", or "Ответить" when there are none.
+    var branch = replies && (hasReplies(replies) || togglesOf(replies).length > 0);
+    showCount(row, found.replies, ownReplies, branch ? ('Ответы ' + count).trim() : 'Ответить');
+  }
+
+  // The box around each icon (and its number) becomes a pill. An icon without a box of its own
+  // is left as it is.
+  function markPills(row, found) {
+    ['like', 'dislike', 'replies'].forEach(function (kind) {
+      var box = found[kind] && boxOf(row, found[kind]);
+      all(row, '[' + PILL + '="' + kind + '"]').forEach(function (el) {
+        if (el !== box) el.removeAttribute(PILL);
+      });
+      if (box && box.getAttribute(PILL) !== kind) box.setAttribute(PILL, kind);
+    });
+  }
+
+  function boxOf(row, icon) {
+    var parent = icon.parentNode;
+    return parent !== row && parent.querySelectorAll(ICON).length === 1 ? parent : null;
   }
 
   function showCount(row, icon, ownButton, count) {
@@ -243,7 +289,7 @@
 
   function undo() {
     all(document, '[' + CONTROL + ']').forEach(function (el) { el.remove(); });
-    [ROW, TOGGLE, CLOSED, EXPANDED, 'data-ytob-native-menu'].forEach(function (name) {
+    [ROW, PILL, BUSY, TOGGLE, CLOSED, EXPANDED, 'data-ytob-native-menu'].forEach(function (name) {
       all(document, '[' + name + ']').forEach(function (el) { el.removeAttribute(name); });
     });
     document.documentElement.removeAttribute(SILENT);
@@ -335,25 +381,76 @@
     }).pop();
   }
 
+  // The page of an open menu has its own history entry (#bottom-sheet), and YouTube closes the menu
+  // with history.back(). If the menu is used before that entry is there, "back" takes the user off
+  // the video. So the menu gets time to settle, and a "back" with no entry of the menu to remove
+  // is not let through while we use it.
+  var guard = null;        // { href, backs, until }
+  function guardBack(name) {
+    var proto = window.History && History.prototype;
+    var native = proto && proto[name];
+    if (typeof native !== 'function') return;
+    var wrapped = function (delta) {
+      var isBack = name === 'back' || Number(delta) < 0;
+      if (isBack && guard && Date.now() < guard.until) {
+        if (location.href === guard.href || guard.backs > 0) {
+          log('stopped an extra "back" after ' + guard.kind);
+          return undefined;
+        }
+        guard.backs++;
+      }
+      return native.apply(this, arguments);
+    };
+    STEALTH.disguise(wrapped, native);
+    proto[name] = wrapped;
+  }
+  guardBack('back');
+  guardBack('go');
+
   function useMenu(comment, kind) {
     if (silent) return;
     // A menu still closing belongs to the previous tap: its items must not be pressed.
     var old = menuItems().map(function (item) { return item.el; });
     silent = kind;
     var root = document.documentElement;
+    var pill = comment.querySelector('[' + PILL + '="' + (kind === 'reply' ? 'replies' : kind) + '"]');
+    if (pill) pill.setAttribute(BUSY, '');
     root.setAttribute(SILENT, '');
     var started = Date.now();
+    var page = location.pathname + location.search;
+    guard = { kind: kind, href: location.href, backs: 0, until: started + MENU_WAIT_MS + 1500 };
     var seen = [];
+    var seenAt = 0;
+    var last = null;
     function end(delay) {
-      setTimeout(function () { root.removeAttribute(SILENT); silent = null; }, delay);
+      setTimeout(function () {
+        root.removeAttribute(SILENT);
+        if (pill) pill.removeAttribute(BUSY);
+        silent = null;
+      }, delay);
     }
     openMenu(comment);
     (function look() {
       var items = menuItems().filter(function (item) { return old.indexOf(item.el) < 0; });
       var item = pick(kind, items);
       if (item) {
+        // The same item for a while: YouTube has finished opening the menu.
+        if (item.el !== last) {
+          last = item.el;
+          seenAt = Date.now();
+        }
+        if (Date.now() - seenAt < MENU_SETTLE_MS) {
+          setTimeout(look, 50);
+          return;
+        }
+        log(kind + ': pressed "' + item.label.slice(0, 30) + '", page ' + (location.hash || 'without #') +
+          ', history ' + history.length);
+        guard.until = Date.now() + 1500;
         press(item.el);
         end(400);        // until the menu has slid away
+        setTimeout(function () {
+          if (location.pathname + location.search !== page) log(kind + ': the page changed after it');
+        }, 1200);
         return;
       }
       if (items.length) seen = items.map(function (i) { return i.label.slice(0, 30); });
@@ -361,7 +458,8 @@
         setTimeout(look, 50);
         return;
       }
-      logOnce('menu-' + kind, 'no "' + kind + '" in the menu: ' + (seen.join(' | ') || 'no menu opened'));
+      log('no "' + kind + '" in the menu: ' + (seen.join(' | ') || 'no menu opened'));
+      guard = null;
       end(0);            // the menu shows, the user can choose there
     })();
   }
@@ -393,9 +491,9 @@
     [['like', c.like], ['dislike', c.dislike], ['replies', c.replies || own]].forEach(function (pair) {
       if (!pair[1]) return;
       var box = pair[1].getBoundingClientRect();
-      var parent = pair[1].parentNode;
       // An icon alone in its box: the whole box (icon and number) belongs to it.
-      if (parent !== row && parent.querySelectorAll(ICON).length === 1) box = parent.getBoundingClientRect();
+      var holder = boxOf(row, pair[1]);
+      if (holder) box = holder.getBoundingClientRect();
       var distance = x < box.left ? box.left - x : x > box.right ? x - box.right : 0;
       if (distance <= 24 && (!best || distance < best.distance)) best = { kind: pair[0], distance: distance };
     });
@@ -428,7 +526,12 @@
 
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (kind !== 'menu') {
+      log('tap on ' + (row.contains(target) ? kind || nearest(row, event.clientX) || 'the row' : 'the text') +
+        ', ' + (threadOf(comment) ? 'has a branch' : 'no branch'));
+    }
     if (kind === 'menu') {
+      guard = null;
       openMenu(comment);
       return;
     }
@@ -445,6 +548,17 @@
   // --- Start -----------------------------------------------------------------------------------
 
   document.addEventListener('click', onClick, true);
+
+  // YouTube highlights the comment as soon as a finger comes down on it. The icons have their own
+  // highlight, so it does not hear of touches there. Scrolling and the click still work.
+  ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', 'mousedown', 'mouseup']
+    .forEach(function (type) {
+      document.addEventListener(type, function (event) {
+        var target = event.target;
+        if (!on() || !target || !target.closest) return;
+        if (target.closest('[' + ROW + ']') && !target.closest(MENU)) event.stopImmediatePropagation();
+      }, { capture: true, passive: true });
+    });
 
   function start() {
     new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
