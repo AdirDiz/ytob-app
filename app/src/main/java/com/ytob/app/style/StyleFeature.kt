@@ -12,7 +12,8 @@ import java.util.concurrent.Executors
  * Stage 5: the look of YouTube pages.
  *
  * Page side (assets/inject/): layout.js holds every selector and size, style.js applies the
- * compact bottom sheets, hides Shorts and clutter, and adds the user's user.css. The switches
+ * compact bottom sheets, hides Shorts and clutter, and adds the user's user.css; comments.js makes
+ * the icons under comments work and gifs.js shows GIFs in comments. The switches
  * reach open pages at once through window.__ytobStyle.setConfig (no reload).
  *
  * The user's user.js runs as its own document-start script ([separateScripts]), so a mistake in
@@ -92,14 +93,15 @@ class StyleFeature(
 
     private fun configJson(): String = JSONObject()
         .put("compact", settings.compact)
+        .put("comments", settings.comments)
         .put("hideShorts", settings.hideShorts)
         .put("hideClutter", settings.hideClutter)
         .put("userCss", if (settings.userFiles) userCss.text else "")
         .toString()
 
     companion object {
-        /** Order matters: layout.js (selectors) is used by style.js. */
-        private val MODULES = listOf("layout.js", "style.js")
+        /** Order matters: layout.js (selectors) is used by the others. */
+        private val MODULES = listOf("layout.js", "style.js", "comments.js", "gifs.js")
 
         /** Removes line and block comments roughly; enough to tell an empty template from code. */
         fun hasCode(code: String): Boolean {
